@@ -358,7 +358,10 @@ Screen *Screen::get_instance() {
 
 Screen::Screen(SDL_Window *window, int surface_w, int surface_h)
     : m_window(window),
-      updateAll(false),
+      m_renderer(nullptr),
+      m_texture(nullptr),
+      updateAll(true),
+      needsPresent(true),
       last_window_w(0),
       last_window_h(0) {
     m_surface = Surface::make_surface(
@@ -369,17 +372,38 @@ Screen::Screen(SDL_Window *window, int surface_w, int surface_h)
     assert(m_surface);
     assert(m_instance == nullptr);
     m_instance = this;
-    SDL_Surface *ws = SDL_GetWindowSurface(m_window);
-    if (ws) {
-        last_window_w = ws->w;
-        last_window_h = ws->h;
-        m_scaler = std::make_unique<Scaler>(m_surface->get_surface(), nullptr, ws);
+
+    m_renderer = SDL_CreateRenderer(m_window, nullptr);
+    if (m_renderer) {
+        SDL_SetRenderVSync(m_renderer, 0);
+        SDL_SetRenderLogicalPresentation(m_renderer, surface_w, surface_h,
+                                         SDL_LOGICAL_PRESENTATION_LETTERBOX);
+        m_texture = SDL_CreateTexture(m_renderer, m_sdlsurface->format,
+                                      SDL_TEXTUREACCESS_STREAMING, surface_w, surface_h);
+        if (m_texture) {
+            SDL_SetTextureScaleMode(m_texture, SDL_SCALEMODE_LINEAR);
+        } else {
+            fprintf(stderr, "ecl::Screen: SDL_CreateTexture failed: %s\n", SDL_GetError());
+        }
     } else {
-        m_scaler = std::make_unique<Scaler>(m_surface->get_surface(), nullptr, nullptr);
+        fprintf(stderr, "ecl::Screen: SDL_CreateRenderer failed: %s\n", SDL_GetError());
     }
+
+    int ww = 0, wh = 0;
+    SDL_GetWindowSizeInPixels(m_window, &ww, &wh);
+    last_window_w = ww;
+    last_window_h = wh;
 }
 
 Screen::~Screen() {
+    if (m_texture) {
+        SDL_DestroyTexture(m_texture);
+        m_texture = nullptr;
+    }
+    if (m_renderer) {
+        SDL_DestroyRenderer(m_renderer);
+        m_renderer = nullptr;
+    }
     m_instance = nullptr;
 }
 
@@ -395,57 +419,139 @@ void Screen::update_rect(const Rect &r) {
 }
 
 void Screen::flush_updates() {
-    SDL_Surface* window = SDL_GetWindowSurface(m_window);
-    if (!window)
+    if (!m_renderer || !m_texture || !m_sdlsurface)
         return;
 
-    if (window->w != last_window_w || window->h != last_window_h) {
-        last_window_w = window->w;
-        last_window_h = window->h;
-        updateAll = true;
-        reinitScaler();
+    int sw = width();
+    int sh = height();
+    if (sw <= 0 || sh <= 0)
+        return;
+
+    int ww = 0, wh = 0;
+    SDL_GetWindowSizeInPixels(m_window, &ww, &wh);
+    if (ww <= 0 || wh <= 0)
+        return;
+
+    if (ww != last_window_w || wh != last_window_h) {
+        last_window_w = ww;
+        last_window_h = wh;
+        needsPresent = true;
     }
 
-    if (updateAll) {
-        m_scaler->blit_scaled(m_sdlsurface, nullptr, window, nullptr);
-        SDL_UpdateWindowSurface(m_window);
+    bool has_new_content = updateAll || !dirtyRects.empty();
+    if (!has_new_content && !needsPresent)
+        return;
+
+    if (has_new_content) {
+        const int bpp = SDL_GetPixelFormatDetails(m_sdlsurface->format)->bytes_per_pixel;
+        SDL_Rect uploadRect = {0, 0, sw, sh};
+        bool partial = false;
+
+        if (!updateAll) {
+            dirtyRects.intersect(size());
+            if (!dirtyRects.empty()) {
+                int minx = sw, miny = sh, maxx = 0, maxy = 0;
+                for (const auto &r : dirtyRects) {
+                    if (r.w <= 0 || r.h <= 0)
+                        continue;
+                    minx = std::min(minx, r.x);
+                    miny = std::min(miny, r.y);
+                    maxx = std::max(maxx, r.x + r.w);
+                    maxy = std::max(maxy, r.y + r.h);
+                }
+                if (maxx > minx && maxy > miny) {
+                    uploadRect = {minx, miny, maxx - minx, maxy - miny};
+                    partial = (minx > 0 || miny > 0 || maxx < sw || maxy < sh);
+                } else {
+                    has_new_content = false;
+                }
+            } else {
+                has_new_content = false;
+            }
+        }
+
+        if (has_new_content) {
+            void *pixels = nullptr;
+            int pitch = 0;
+            if (SDL_LockTexture(m_texture, partial ? &uploadRect : nullptr, &pixels, &pitch)) {
+                const int copyBytes = uploadRect.w * bpp;
+                if (!partial && pitch == m_sdlsurface->pitch) {
+                    memcpy(pixels, m_sdlsurface->pixels, (size_t)sh * m_sdlsurface->pitch);
+                } else {
+                    const Uint8 *src = static_cast<const Uint8 *>(m_sdlsurface->pixels)
+                                     + (size_t)uploadRect.y * m_sdlsurface->pitch
+                                     + (size_t)uploadRect.x * bpp;
+                    Uint8 *dst = static_cast<Uint8 *>(pixels);
+                    for (int y = 0; y < uploadRect.h; ++y) {
+                        memcpy(dst, src, copyBytes);
+                        src += m_sdlsurface->pitch;
+                        dst += pitch;
+                    }
+                }
+                SDL_UnlockTexture(m_texture);
+            }
+            needsPresent = true;
+        }
+        dirtyRects.clear();
         updateAll = false;
-    } else if (!dirtyRects.empty()) {
-        int sw = width();
-        int sh = height();
-        if (sw <= 0 || sh <= 0) {
-            dirtyRects.clear();
-            return;
-        }
-        dirtyRects.intersect(size());
-        std::vector<SDL_Rect> rects(dirtyRects.size());
-        auto j = dirtyRects.begin();
-        for (unsigned i = 0; i < rects.size(); ++i, ++j)
-        {
-            SDL_Rect srcRect;
-            sdl::copy_rect(srcRect, *j);
-            int nx = (int)((double) (j->x * window->w) / sw - 0.5);
-            int ny = (int)((double) (j->y * window->h) / sh - 0.5);
-            int nw = (int)((double) (j->w * window->w) / sw + 3.0);
-            int nh = (int)((double) (j->h * window->h) / sh + 3.0);
-            nx = Clamp(nx, 0, window->w);
-            ny = Clamp(ny, 0, window->h);
-            nw = Clamp(nw, 0, window->w - nx);
-            nh = Clamp(nh, 0, window->h - ny);
-            Rect scaledRect = Rect(nx, ny, nw, nh);
-            sdl::copy_rect(rects[i], scaledRect);
-            m_scaler->blit_scaled(m_sdlsurface, &srcRect, window, &rects[i]);
-        }
-        SDL_UpdateWindowSurfaceRects(m_window, &rects[0], rects.size());
     }
-    dirtyRects.clear();
+
+    if (!needsPresent)
+        return;
+
+    SDL_SetRenderDrawColor(m_renderer, 0, 0, 0, 255);
+    SDL_RenderClear(m_renderer);
+    SDL_RenderTexture(m_renderer, m_texture, nullptr, nullptr);
+    SDL_RenderPresent(m_renderer);
+    needsPresent = false;
 }
 
 void Screen::reinitScaler() {
-    SDL_Surface* window = SDL_GetWindowSurface(m_window);
-    if (window && m_surface && m_scaler) {
-        m_scaler->precalculate(m_surface->get_surface(), nullptr, window);
+    needsPresent = true;
+}
+
+SDL_Rect Screen::get_viewport() const {
+    SDL_FRect frect = {0.0f, 0.0f, 0.0f, 0.0f};
+    if (m_renderer && SDL_GetRenderLogicalPresentationRect(m_renderer, &frect)) {
+        return SDL_Rect{
+            (int)(frect.x + 0.5f),
+            (int)(frect.y + 0.5f),
+            (int)(frect.w + 0.5f),
+            (int)(frect.h + 0.5f)
+        };
     }
+    int ww = 0, wh = 0;
+    SDL_GetWindowSizeInPixels(m_window, &ww, &wh);
+    return SDL_Rect{0, 0, ww, wh};
+}
+
+void Screen::window_to_screen(float wx, float wy, int &sx, int &sy) const {
+    int sw = width();
+    int sh = height();
+    if (sw <= 0 || sh <= 0) {
+        sx = 0;
+        sy = 0;
+        return;
+    }
+    float lx = 0.0f, ly = 0.0f;
+    if (m_renderer && SDL_RenderCoordinatesFromWindow(m_renderer, wx, wy, &lx, &ly)) {
+        sx = Clamp((int)(lx + 0.5f), 0, sw - 1);
+        sy = Clamp((int)(ly + 0.5f), 0, sh - 1);
+        return;
+    }
+    int ww = window_width();
+    int wh = window_height();
+    if (ww <= 0 || wh <= 0) {
+        sx = 0;
+        sy = 0;
+        return;
+    }
+    sx = Clamp((int)((double)(wx * sw) / (double)ww + 0.5), 0, sw - 1);
+    sy = Clamp((int)((double)(wy * sh) / (double)wh + 0.5), 0, sh - 1);
+}
+
+void Screen::window_to_screen(int wx, int wy, int &sx, int &sy) const {
+    window_to_screen((float)wx, (float)wy, sx, sy);
 }
 
 Rect Screen::size() const {
@@ -465,249 +571,16 @@ Rect Screen::window_size() const {
 }
 
 int Screen::window_width() const {
-    SDL_Surface *s = SDL_GetWindowSurface(m_window);
-    return s ? s->w : 0;
+    int w = 0, h = 0;
+    SDL_GetWindowSize(m_window, &w, &h);
+    return w;
 }
 
 int Screen::window_height() const {
-    SDL_Surface *s = SDL_GetWindowSurface(m_window);
-    return s ? s->h : 0;
+    int w = 0, h = 0;
+    SDL_GetWindowSize(m_window, &w, &h);
+    return h;
 }
-
-/* -------------------- Scaler -------------------- */
-
-// Code originally by Andreas Schiffler (SDL2_rotozoom), heavily adapted to our use case.
-
-Scaler::Scaler(SDL_Surface* _src, SDL_Rect* _srccrop, SDL_Surface* _dst, ScalerMode _mode) {
-    mode = _mode;
-    sax = nullptr;
-    say = nullptr;
-    dst_w = dst_h = src_w = src_h = 0;
-    spixelgap = spixelw = spixelh = dgap = 0;
-    if (_src && _dst) {
-        precalculate(_src, _srccrop, _dst);
-    }
-}
-
-Scaler::~Scaler() {
-    free(sax);
-    free(say);
-    sax = nullptr;
-    say = nullptr;
-}
-
-void Scaler::precalculate(SDL_Surface* src, SDL_Rect* srccrop, SDL_Surface* dst) {
-    // Free prior allocations.
-    free(sax);
-    free(say);
-    sax = nullptr;
-    say = nullptr;
-    dst_w = dst_h = src_w = src_h = 0;
-
-    if (!src || !dst)
-        return;
-    if (dst->w <= 1 || dst->h <= 1 || src->w <= 1 || src->h <= 1)
-        return;
-
-    dst_w = dst->w;
-    dst_h = dst->h;
-    src_w = src->w;
-    src_h = src->h;
-
-    // Change mode if src/dst are not 32bit depth.
-    if ((SDL_GetPixelFormatDetails(src->format)->bytes_per_pixel != 4) ||
-        (SDL_GetPixelFormatDetails(dst->format)->bytes_per_pixel != 4)) {
-        mode = SC_SDL;
-        return;
-    }
-
-    // Allocate memory for row/column increments
-    if ((sax = (int *) malloc((dst->w + 1) * sizeof(Uint32))) == nullptr) {
-        fprintf(stderr, "ecl_video::BlitScaled: Could not allocate memory for row/column increments.\n");
-        sax = nullptr;
-        return;
-    }
-    if ((say = (int *) malloc((dst->h + 1) * sizeof(Uint32))) == nullptr) {
-        fprintf(stderr, "ecl_video::BlitScaled: Could not allocate memory for row/column increments.\n");
-        free(sax);
-        sax = nullptr;
-        say = nullptr;
-        return;
-    }
-
-    int cropx, cropy, cropw, croph;
-
-    if (srccrop) {
-        cropx = Clamp(srccrop->x, 0, src->w);
-        cropy = Clamp(srccrop->y, 0, src->h);
-        cropw = Clamp(srccrop->w, 0, src->w - cropx);
-        croph = Clamp(srccrop->h, 0, src->h - cropy);
-    } else {
-        cropx = 0;
-        cropy = 0;
-        cropw = src->w;
-        croph = src->h;
-    }
-
-    if (cropw <= 1 || croph <= 1)
-        return;
-
-    // Precalculate row increments
-    spixelw = (cropw - 1);
-    spixelh = (croph - 1);
-    spixelgap = src->pitch/4;
-    dgap = dst->pitch - dst->w * 4;
-    int sx = (int)(65536.0 * (float)spixelw / (float)(dst->w - 1));
-    int sy = (int)(65536.0 * (float)spixelh / (float)(dst->h - 1));
-
-    // Maximum scaled source size
-    int ssx = (cropw << 16) - 1;
-    int ssy = (croph << 16) - 1;
-
-    // Precalculate horizontal row increments
-    int csx = cropx;
-    int* csax = sax;
-    for (int x = 0; x <= dst->w; x++) {
-        *csax = csx;
-        csax++;
-        csx += sx;
-        // Guard from overflows
-        if (csx > ssx)
-            csx = ssx;
-    }
-
-    // Precalculate vertical row increments
-    int csy = cropy * spixelgap;
-    int* csay = say;
-    for (int y = 0; y <= dst->h; y++) {
-        *csay = csy;
-        csay++;
-        csy += sy;
-        // Guard from overflows
-        if (csy > ssy)
-            csy = ssy;
-    }
-}
-
-void Scaler::blit_scaled(
-        SDL_Surface* src, const SDL_Rect* srcRect, SDL_Surface* dst, SDL_Rect* dstRect) {
-    if (!src || !dst)
-        return;
-
-    if (mode == SC_SDL) {
-        SDL_BlitSurfaceScaled(src, srcRect, dst, dstRect, SDL_SCALEMODE_NEAREST);
-        return;
-    }
-
-    if (sax == nullptr || say == nullptr || dst->w != dst_w || dst->h != dst_h || src->w != src_w || src->h != src_h) {
-        precalculate(src, nullptr, dst);
-        if (mode == SC_SDL) {
-            SDL_BlitSurfaceScaled(src, srcRect, dst, dstRect, SDL_SCALEMODE_NEAREST);
-            return;
-        }
-        if (sax == nullptr || say == nullptr)
-            return;
-    }
-
-    // Note: srcrect is ignored in SC_bytewise mode.
-
-    typedef struct tColorRGBA {
-        Uint8 r;
-        Uint8 g;
-        Uint8 b;
-        Uint8 a;
-    } tColorRGBA;
-
-    int dstrx, dstry, dstrw, dstrh;
-    int* salast;
-    int sstep;
-
-    if (dstRect) {
-        dstrx = Clamp(dstRect->x, 0, dst->w);
-        dstry = Clamp(dstRect->y, 0, dst->h);
-        dstrw = Clamp(dstRect->w, 0, dst->w - dstrx);
-        dstrh = Clamp(dstRect->h, 0, dst->h - dstry);
-    } else {
-        dstrx = 0;
-        dstry = 0;
-        dstrw = dst->w;
-        dstrh = dst->h;
-    }
-
-    if (dstrw <= 0 || dstrh <= 0)
-        return;
-
-    tColorRGBA* sp = (tColorRGBA*)src->pixels;
-    tColorRGBA* dp = (tColorRGBA*)dst->pixels;
-    if (!sp || !dp)
-        return;
-
-    // Advance source pointer y to the beginning of the first line to copy
-    int* csay = say + dstry;
-    sp += ((*csay >> 16) - (*say >> 16)) * spixelgap;
-    // Advance destination pointer to the beginning of the first line to copy
-    dp = (tColorRGBA *) ((Uint8 *) (dp + dst->w * dstry) + dgap * dstry);
-    for (int y = dstry; y < dstry + dstrh; y++) {
-        tColorRGBA* csp = sp;
-        // Advance source pointer x
-        int* csax = sax + dstrx;
-        sp += (*csax >> 16) - (*sax >> 16);
-        // Advance destination pointer to first position-to-copy in this row
-        dp += dstrx;
-        for (int x = dstrx; x < dstrx + dstrw; x++) {
-            // Set up color source pointers
-            int ex = (*csax & 0xffff);
-            int ey = (*csay & 0xffff);
-            int cx = (*csax >> 16);
-            int cy = (*csay >> 16);
-            int sstepx = cx < spixelw;
-            int sstepy = cy < spixelh;
-            tColorRGBA* c00 = sp;
-            tColorRGBA* c01 = sp;
-            tColorRGBA* c10 = sp;
-            if (sstepy)
-                c10 += spixelgap;
-            tColorRGBA* c11 = c10;
-            if (sstepx) {
-                c01++;
-                c11++;
-            }
-
-            // Draw and interpolate colors
-            int t1 = ((((c01->r - c00->r) * ex) >> 16) + c00->r) & 0xff;
-            int t2 = ((((c11->r - c10->r) * ex) >> 16) + c10->r) & 0xff;
-            dp->r = (((t2 - t1) * ey) >> 16) + t1;
-            t1 = ((((c01->g - c00->g) * ex) >> 16) + c00->g) & 0xff;
-            t2 = ((((c11->g - c10->g) * ex) >> 16) + c10->g) & 0xff;
-            dp->g = (((t2 - t1) * ey) >> 16) + t1;
-            t1 = ((((c01->b - c00->b) * ex) >> 16) + c00->b) & 0xff;
-            t2 = ((((c11->b - c10->b) * ex) >> 16) + c10->b) & 0xff;
-            dp->b = (((t2 - t1) * ey) >> 16) + t1;
-            t1 = ((((c01->a - c00->a) * ex) >> 16) + c00->a) & 0xff;
-            t2 = ((((c11->a - c10->a) * ex) >> 16) + c10->a) & 0xff;
-            dp->a = (((t2 - t1) * ey) >> 16) + t1;
-
-            // Advance source pointer x
-            salast = csax;
-            csax++;
-            sstep = (*csax >> 16) - (*salast >> 16);
-            sp += sstep;
-
-            // Advance destination pointer x
-            dp++;
-        }
-        // Advance source pointer y
-        salast = csay;
-        csay++;
-        sstep = (*csay >> 16) - (*salast >> 16);
-        sstep *= spixelgap;
-        sp = csp + sstep;
-
-        // Advance destination pointer to beginning of next row
-        dp = (tColorRGBA *) ((Uint8 *) (dp + dst->w - (dstrx+dstrw)) + dgap);
-    }
-}
-
 
 /* -------------------- Functions -------------------- */
 
@@ -794,8 +667,7 @@ std::unique_ptr<Surface> MakeSurface(void *data, int w, int h, int bipp, int pit
 }
 
 void BlitScaled(SDL_Surface* src, SDL_Rect* srcrect, SDL_Surface* dst, SDL_Rect* dstrect, ScalerMode mode) {
-    Scaler scaler{src, srcrect, dst, mode};
-    scaler.blit_scaled(src, srcrect, dst, dstrect);
+    SDL_BlitSurfaceScaled(src, srcrect, dst, dstrect, (mode == SC_SDL) ? SDL_SCALEMODE_NEAREST : SDL_SCALEMODE_LINEAR);
 }
 
 } // namespace ecl

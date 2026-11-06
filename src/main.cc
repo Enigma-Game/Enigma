@@ -937,6 +937,7 @@ void Application::shutdown()
     }
     // now we shut down SDL - no error reports will be possible!
     app.errorInit = false;
+    gui::LevelPreviewCache::shutdown();
     VideoShutdown();
     sound::Shutdown();
     enet_deinitialize();

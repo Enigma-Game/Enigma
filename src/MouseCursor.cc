@@ -53,13 +53,13 @@ void MouseCursor::redraw() {
     }
 }
 
-void MouseCursor::move(int newx, int newy) {
-    int ww = screen->window_width();
-    int wh = screen->window_height();
-    if (ww <= 0 || wh <= 0) return;
-    x = (int)((double) (newx * screen->size().w) / ww + 0.5);
-    y = (int)((double) (newy * screen->size().h) / wh + 0.5);
+void MouseCursor::move(float newx, float newy) {
+    screen->window_to_screen(newx, newy, x, y);
     changed = true;
+}
+
+void MouseCursor::move(int newx, int newy) {
+    move(static_cast<float>(newx), static_cast<float>(newy));
 }
 
 void MouseCursor::show() {

@@ -24,7 +24,13 @@
 #include "resource_cache.hh"
 #include "video.hh"
 
+#include <condition_variable>
 #include <map>
+#include <mutex>
+#include <queue>
+#include <thread>
+#include <unordered_set>
+#include <utility>
 
 namespace enigma { namespace gui {
 
@@ -59,10 +65,11 @@ namespace enigma { namespace gui {
     class LevelPreviewCache {
     public:
         static LevelPreviewCache *instance();
+        static void shutdown();
         static void makeSystemPreview(lev::Proxy *levelProxy,
                 const ThumbnailInfo &thumbinfo,
                 const std::string &systemDataPath);
-        ~LevelPreviewCache() = default;
+        ~LevelPreviewCache();
 
         ecl::Surface *getPreview(lev::Proxy *levelProxy, const ThumbnailInfo &thumbinfo,
                                  bool allowGeneration, bool &didGenerate);
@@ -84,15 +91,23 @@ namespace enigma { namespace gui {
                                                         const ThumbnailInfo &thumbinfo);
         std::string makePreviewPath(lev::Proxy *levelProxy, const ThumbnailInfo &thumbinfo);
         void savePreview(lev::Proxy *levelProxy, const ThumbnailInfo &thumbinfo, ecl::Surface *s);
+        void saveWorkerLoop();
 
         // ---------- Variables ----------
 
         PreviewMap         cache;       // a second mapping to avoid searched on the filesystem
+        std::unordered_set<std::string> missingOnDisk; // negative cache to avoid repeated disk stats
         enigma::ImageCache imgCache;    // the owner of the preview surfaces -
                                         // cannot be used as mapping as this cache 
                                         // uses the filepath as index and autoloads
                                         // files on "get"-access                                       
         lev::Index        *cachedIndex; // the index that is currently cached
+
+        std::thread saveWorker;
+        std::mutex saveMutex;
+        std::condition_variable saveCv;
+        std::queue<std::pair<std::string, std::unique_ptr<ecl::Surface>>> saveQueue;
+        bool stopping;
     };
 }} // namespace enigma::gui
 #endif

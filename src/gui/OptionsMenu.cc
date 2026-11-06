@@ -409,7 +409,10 @@ private:
         tilesets = video_engine->EnumerateFittingTilesets(app.selectedFullscreenMode);
         setMaxValue(tilesets.size() - 1);
         selectedSet = 0;
-        app.selectedFullscreenTilesetId = (VideoTilesetId) tilesets[selectedSet];
+        VideoTilesetId vtsid = (VideoTilesetId) tilesets[selectedSet];
+        app.selectedFullscreenTilesetId = vtsid;
+        app.prefs->setProperty("FullscreenTileset", VideoTilesetPrefName(vtsid));
+        invalidate();
     }
 
     int FullscreenTilesetButton::get_value() const {
@@ -1037,7 +1040,8 @@ private:
         pageAfterVideoCheck = OPTIONS_MAIN;
         currentPage = OPTIONS_MAIN;
         showVideoCheck = false;
-        if (videoSettingsTouched && !gameIsOngoing)
+        bool fsChanged = (options::GetBool("FullScreen") != video_engine->IsFullscreen());
+        if ((videoSettingsTouched || fsChanged) && !gameIsOngoing)
             showVideoCheck = video_engine->ApplySettings();
         videoSettingsTouched = false;
         // If settings were changed, change the background as well.
@@ -1058,12 +1062,13 @@ private:
     {
         bool handled = false;
         if (e.type == SDL_EVENT_KEY_UP) {
-            if ((e.key.key == SDLK_RETURN) &&
+            if ((e.key.key == SDLK_RETURN || e.key.key == SDLK_KP_ENTER) &&
                 (e.key.mod & SDL_KMOD_ALT))
             {
                 // update state of FullscreenButton :
                 if (fullscreen)
                     fullscreen->invalidate();
+                invalidate_all();
                 handled = true;
             }
             if (e.key.key == SDLK_F1) {
@@ -1114,12 +1119,7 @@ private:
             // language changed - retranslate and redraw everything
             invalidate_all();
         else if (w == fullscreen) {
-            // switch the fullscreen button and option
             fullscreen->on_action(fullscreen);
-            // TODO: implement fullscreen toggling
-            // app.selectedVideoMode = video::GetBestUserMode(app.prefs->getBool("FullScreen"));
-            // update the video mode button to the modes available
-            // videomode->reinit();
             invalidate_all();
         } else if (w == but_main_options) {
             close_page();
@@ -1137,15 +1137,16 @@ private:
             close_page();
             open_page(OPTIONS_PATHS);
         } else if (w == videocheck_button_yes) {
+            OptionsPage nextPage = pageAfterVideoCheck;
             close_page();
-            if (pageAfterVideoCheck == OPTIONS_VIDEOCHECK) {
+            if (nextPage == OPTIONS_VIDEOCHECK) {
                 // This happens when video check has been called
                 // from OptionsMenu::quit() or pageAfterVideoCheck
                 // has not been set at all. Either way, we should
                 // exit the menu.
                 quit();
             } else {
-                open_page(pageAfterVideoCheck);
+                open_page(nextPage);
             }
         } else if (   (w == videocheck_button_no)
                    || (w == videocheck_tick_down)) {
