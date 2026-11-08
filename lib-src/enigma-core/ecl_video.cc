@@ -363,7 +363,8 @@ Screen::Screen(SDL_Window *window, int surface_w, int surface_h)
       updateAll(true),
       needsPresent(true),
       last_window_w(0),
-      last_window_h(0) {
+      last_window_h(0),
+      m_brightness(1.0f) {
     m_surface = Surface::make_surface(
             SDL_CreateSurface(surface_w, surface_h, SDL_PIXELFORMAT_ARGB8888),
             NO_ALPHA);
@@ -499,11 +500,32 @@ void Screen::flush_updates() {
     if (!needsPresent)
         return;
 
+    SDL_SetRenderColorScale(m_renderer, 1.0f);
     SDL_SetRenderDrawColor(m_renderer, 0, 0, 0, 255);
     SDL_RenderClear(m_renderer);
+    bool scaled = SDL_SetRenderColorScale(m_renderer, m_brightness);
+    if (!scaled) {
+        float clamped = std::min(m_brightness, 1.0f);
+        Uint8 c = (Uint8)(clamped * 255.0f + 0.5f);
+        SDL_SetTextureColorMod(m_texture, c, c, c);
+    } else {
+        SDL_SetTextureColorMod(m_texture, 255, 255, 255);
+    }
     SDL_RenderTexture(m_renderer, m_texture, nullptr, nullptr);
+    if (scaled) {
+        SDL_SetRenderColorScale(m_renderer, 1.0f);
+    }
     SDL_RenderPresent(m_renderer);
     needsPresent = false;
+}
+
+void Screen::set_brightness_scale(float b) {
+    if (b < 0.0f) b = 0.0f;
+    if (m_brightness == b)
+        return;
+    m_brightness = b;
+    needsPresent = true;
+    flush_updates();
 }
 
 void Screen::reinitScaler() {
