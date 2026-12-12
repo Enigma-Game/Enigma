@@ -70,7 +70,7 @@ void nls::tinygettext_error_callback(const std::string& str) {
 // mark is heavily disputed. As right single quotation mark, Chinese typography
 // demands an additional empty space behind it; using it in other languages
 // as apostrophe makes this look very ugly. We therefore have to replace each
-// occurence of U+2019 by a similar character; we choose the straight (ASCII)
+// occurrence of U+2019 by a similar character; we choose the straight (ASCII)
 // apostrophe.
 std::string nls::replaceApostrophe(std::string text) {
     std::string s = text;
