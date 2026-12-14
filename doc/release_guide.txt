@@ -14,19 +14,18 @@ Create a tagged release on the Enigma-Game/Enigma repo on GitHub,
 
   STEP 2  -  Make for Linux
 
-# Create a separate working copy of the trunk and update it.
-./autogen.sh
-./configure
-make
-cd po
-make update-gmo
-cd ..
+# Create a separate working copy of the repository and update it.
+# Refresh translation catalogs if strings changed:
+./tools/update-po.sh
+
+cmake -B build -DCMAKE_BUILD_TYPE=Release -DENIGMA_USE_SOURCE_DATA_DIR=OFF -DCMAKE_INSTALL_PREFIX=/usr/local
+cmake --build build -j
 su
 # If possible, remove prior installation of Enigma in /usr/local/share/enigma
 # to make sure that only the newest levels and previews are copied in the
 # next steps.
-make install
-./enigma --makepreview
+cmake --install build
+enigma --makepreview
 # Write down where the previews are generated, say /usr/local/share/enigma.
 # Make sure you have read-access to this directory as ordinary user.
 exit
@@ -37,58 +36,38 @@ exit
 # If you find a file named
 #   LEVEL.png
 # without extension, remove it; it's from a prior version of Enigma.
-# If neccessary: alias cp='cp'
+# If necessary: alias cp='cp'
 cp -R --force /usr/local/share/enigma/levels data/
 # This merges the created previews into the data-directory.
 
 
   STEP 3  -  Package for Linux
 
-make dist
-# This sets up ./enigma-VERSION.tar.gz, including previews.
-# Add the file to the binaries attached to the release on GitHub
-# You may distribute it this way (e.g. upload it to Sourceforge [now GitHub?]).
+# Create the release tarball (including generated previews if merged into data/):
+git archive --format=tar.gz --prefix=enigma-VERSION/ -o enigma-VERSION.tar.gz HEAD
+# Or pack the working tree with generated previews:
+tar --exclude=.git --exclude=build --transform 's,^\.,enigma-VERSION,' -czf enigma-VERSION.tar.gz .
+# Add enigma-VERSION.tar.gz to the binaries attached to the release on GitHub.
 
 
-  STEP 4  -  Make for Windows (with MXE)
+  STEP 4  -  Make for Windows
 
-# Set up a working M cross environment (MXE).
-# Create a separate working copy of the trunk and update it.
-./autogen.sh
-cd etc
-chmod u+x mxe-configure.sh
-./mxe-configure.sh
-..
-make
-cd po
-make update-gmo
-cd ..
-# We assume that previews have been generated in /usr/local/share/enigma.
-cp -R --force /usr/local/share/enigma/levels data/
+# Install the required libraries (SDL3, SDL3_image, SDL3_mixer, SDL3_ttf,
+# Xerces-C, zlib, libcurl) via vcpkg, MSYS2, or official development packages.
+cmake -B build-win -DCMAKE_BUILD_TYPE=Release -DENIGMA_USE_SOURCE_DATA_DIR=OFF
+cmake --build build-win --config Release
+# With CMake 3.21+, runtime DLLs linked by Enigma are copied automatically
+# next to enigma.exe on build and included by `cmake --install`.
 
 
   STEP 5  -  Package for Windows
 
-# Copy the following files to ./etc:
-#   jpeg.dll
-#   libcurl-4.dll
-#   libfreetype-6.dll
-#   libogg-0.dll
-#   libpng12-0.dll
-#   libvorbis-0.dll
-#   libvorbisfile-3.dll
-#   mikmod.dll
-#   SDL3.dll
-#   SDL3_image.dll
-#   SDL3_mixer.dll
-#   SDL3_ttf.dll
-#   zlib1.dll
-cd etc
-./mingw32-dist.sh
-# This sets up etc/Enigma-w32-VERSION.zip, with previews.
-# Use the Nullsoft Installer, and give it etc/enigma.nsi to process,
-# this generates the Autoinstaller Enigma-VERSION.exe.
-# Distribute it. (Add file to the release on GitHub).
+cmake --install build-win --config Release --prefix dist/Enigma-VERSION
+# Copy pre-generated level previews into dist/Enigma-VERSION/share/enigma/levels
+# (or run `enigma.exe --makepreview`) if bundling previews.
+# Zip the staged directory into Enigma-w64-VERSION.zip and/or pass it to NSIS
+# (etc/enigma.nsi) to build the installer Enigma-VERSION.exe.
+# Attach the resulting archive/installer to the release on GitHub.
 
 
   STEP 6  -  Make and package for MacOS

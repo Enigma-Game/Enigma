@@ -500,7 +500,7 @@ void Application::initSysDatapaths(const std::string &prefFilename)
 {
     std::string progDir;          // directory path part of args[0]
     std::string progName;         // filename part of args[0]
-    std::string systemPath = SYSTEM_DATA_DIR; // substituted by configure.ac
+    std::string systemPath = SYSTEM_DATA_DIR; // defined by CMake
     bool haveHome = (getenv("HOME") != nullptr);
 
 
@@ -556,7 +556,7 @@ void Application::initSysDatapaths(const std::string &prefFilename)
          systemFS->prepend_dir(systemCmdDataPath);
 
     // docPath
-    docPath = DOCDIR;    // defined in src/Makefile.am
+    docPath = DOCDIR;    // defined by CMake
 #ifdef _WIN32
     if (progDirExists) {
         docPath = progDir;

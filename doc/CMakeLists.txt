@@ -4,9 +4,12 @@ endif()
 
 install(FILES
         index.html
-        gpl.txt
         lgpl.txt
         DESTINATION ${CMAKE_INSTALL_DOCDIR})
+
+install(FILES ${CMAKE_SOURCE_DIR}/COPYING
+        DESTINATION ${CMAKE_INSTALL_DOCDIR}
+        RENAME gpl.txt)
 
 install(DIRECTORY images
         DESTINATION ${CMAKE_INSTALL_DOCDIR}

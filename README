@@ -68,19 +68,18 @@ bugs you.
 Compiling Enigma
 ================
 
-This section briefly describes how to compile Enigma on a Unix
-machine.  If you want to build Enigma on Windows or Mac OS X, please
-see the documentation in `doc/README.mingw32' and `doc/README.macosx',
-respectively.
+Enigma is built with CMake (version 3.16 or newer; 3.21+ recommended on
+Windows for automatic runtime DLL deployment).  For requirements and
+build/install details see `INSTALL` (and `doc/README.macosx` on macOS).
 
-For a list of libraries and programs that must be installed to compile
-Enigma, please refer to `doc/REQUIREMENTS' for a complete list.
+Once you have the dependencies installed, building Enigma is as easy as
+typing
 
-Once you have everything installed, building Enigma is as easy as typing
+    cmake -B build
+    cmake --build build
 
-    ./autogen.sh && ./configure && make && make install
-
-in the enigma directory.
+in the enigma directory.  For an installed build, pass
+`-DENIGMA_USE_SOURCE_DATA_DIR=OFF` and run `cmake --install build`.
 
 
 Copying

@@ -103,29 +103,24 @@ for more details.
 Building on macOS using command line tools, e.g., for development
 =================================================================
 
-This is a sparse decscription intendeed for soneone who is already familiar
+This is a sparse description intended for someone who is already familiar
 with development tools and processes.
 
-To ensure that all Homebrew packages that are needed to build from the command line
-are installed
+To install the required dependencies via Homebrew:
 
-  brew install -v --only-dependencies --HEAD enigma
+  brew install cmake sdl3 sdl3_image sdl3_mixer sdl3_ttf xerces-c curl gettext
 
-To build enigma into, for example /usr/local, from the git repo
+To build Enigma from the git repo and run it directly from the build tree:
 
   git clone https://github.com/Enigma-Game/Enigma.git
   cd Enigma
-  ./autogen.sh
-  PKG_CONFIG_PATH="/usr/local/opt/enet/lib/pkgconfig:$PKG_CONFIG_PATH" ./configure --disable-dependency-tracking --with-system-enet --prefix=/usr/local
-  make
-  make install
+  cmake -B build
+  cmake --build build
 
-Notes:
+To build and install Enigma into, for example, /usr/local:
 
-./autogen.sh does not overwrite some files it creates. Some of the files it
-creates are in .gitignore, so do not show up with a git status command. Before
-re-running ./autogen.sh you can delete all untracked files with "git clean -f -X".
+  cmake -B build -DENIGMA_USE_SOURCE_DATA_DIR=OFF -DCMAKE_INSTALL_PREFIX=/usr/local
+  cmake --build build
+  cmake --install build
 
-Most changes to source files do not require ./autogen.sh to be re-run, as long as
-the files created by it are not deleted.
 

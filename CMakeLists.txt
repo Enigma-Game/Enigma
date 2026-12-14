@@ -27,9 +27,6 @@ option(ENIGMA_ENABLE_ASSERT "Enable runtime assertions" ON)
 option(ENIGMA_ENABLE_EXPERIMENTAL "Enable experimental features" OFF)
 option(ENIGMA_BUILD_TOOLS "Build extra developer tools (ttf2bmf, oxydlib utilities)" OFF)
 
-# Search for additional cmake modules in cmake/
-set(CMAKE_MODULE_PATH ${CMAKE_MODULE_PATH} "${CMAKE_SOURCE_DIR}/cmake/")
-
 find_package(SDL3 REQUIRED)
 find_package(SDL3_image REQUIRED)
 find_package(SDL3_ttf REQUIRED)
