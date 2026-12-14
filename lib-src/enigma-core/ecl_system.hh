@@ -41,9 +41,9 @@ bool FolderCreate(const std::string &fname);
 bool BrowseUrl(const std::string& url);
 bool ExploreFolder(const std::string& path);
 
-#ifdef __MINGW32__
+#ifdef _WIN32
 std::string ApplicationDataPath();
-void ToLowerCase(std::string &filename);
+std::string ToLowerCase(const std::string &filename);
 std::set<std::string> UniqueFilenameSet(const std::set<std::string>& inSet);
 #endif
 

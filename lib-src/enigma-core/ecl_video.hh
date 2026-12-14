@@ -22,7 +22,7 @@
 #include "ecl_geom.hh"
 #include <memory>
 
-#include "SDL.h"
+#include <SDL3/SDL.h>
 
 #define WITH_ALPHA true
 #define NO_ALPHA false
@@ -49,48 +49,9 @@ struct RGBA {
 
 typedef Uint32 PackedColor;
 
-/* -------------------- Scaler -------------------- */
-
-/* Scaler is a class implementing a fast scaling algorithm
-   for blitting portions of the screen. When initialized,
-   it precalculates the necessary factors; hence it needs
-   to be reset to scale to a different factor. Use method
-   "precalculate" for this.
-   Scaler knows two modes:
-   SC_bytewise is a special mode used for heavy-duty game
-   video blits. blit_scaled ignores the srcrect argument
-   in this mode, and it is restricted to 32 bit depth.
-   Use SC_SDL for all other use cases.
-
-   Mode SC_bytewise:
-   Imagine how the area srccrop within the surface src is
-   mapped to the whole of dst. When blit_scaled is called,
-   a rectangle in dst is filled with the scaled version of
-   the corresponding rectangle in src. In contrast to
-   SC_SDL, this is done n a coherent way; i.e. if you use
-   it on two overlapping rectangles, the resulting area
-   in dst will be seamless.
-*/
-
 enum ScalerMode {
     SC_SDL = 0,
     SC_bytewise = 1
-};
-
-class Scaler {
-public:
-    Scaler(SDL_Surface* _src, SDL_Rect* _srccrop, SDL_Surface* _dst, ScalerMode _mode = SC_bytewise);
-    ~Scaler();
-
-    void precalculate(SDL_Surface* src, SDL_Rect* srccrop, SDL_Surface* dst);
-    void blit_scaled(SDL_Surface* src, const SDL_Rect* srcRect, SDL_Surface* dst, SDL_Rect* dstRect);
-
-private:
-    ScalerMode mode;
-    // Pointers to allocated memory for precalculated increments.
-    int *sax, *say;
-    // Some constants describing aspects of src and dst.
-    int spixelgap, spixelw, spixelh, dgap;
 };
 
 /* -------------------- Graphics State (GS) -------------------- */
@@ -172,8 +133,8 @@ public:
     void lock();
     void unlock();
 
-    int bypp() const { return m_surface->format->BytesPerPixel; }
-    int bipp() const { return m_surface->format->BitsPerPixel; }
+    int bypp() const { return SDL_GetPixelFormatDetails(m_surface->format)->bytes_per_pixel; }
+    int bipp() const { return SDL_GetPixelFormatDetails(m_surface->format)->bits_per_pixel; }
     Uint32 pitch() const { return m_surface->pitch; }
 
     inline void *scanline_pointer(int y) { return (Uint8 *)m_surface->pixels + y * pitch(); }
@@ -210,7 +171,7 @@ protected:
     SDL_Surface *m_surface;
 
 private:
-    SDL_PixelFormat *pixel_format;
+    SDL_PixelFormat pixel_format;
     bool hasAlpha;
 };
 
@@ -225,15 +186,10 @@ private:
 
 /* -------------------- Screen -------------------- */
 
-/* Screen is a wrapper for one SDL_Window and one SDL_Surface.
-   SDL_Window brings its own SDL_Surface which was identical to
-   the first one till Enigma 1.30, which introduced scaled
-   windows. Now "window" is an SDL_Window which refers to the
-   actual window on the screen, and its corresponding SDL_Surface.
-   It shows a scaled version of the SDL_Surface "m_surface".
-   "get_surface", "size", "width", "height" etc. refer to the
-   non-scaled m_surface. The class comes with its own scaler,
-   m_scaler, which is called by "flush_updates".
+/* Screen is a wrapper for an SDL_Window, SDL_Renderer, streaming SDL_Texture,
+   and a CPU-side SDL_Surface ("m_surface"). All game/UI drawing happens on
+   m_surface; flush_updates() uploads dirty regions to the GPU texture and
+   presents it using SDL3 logical letterbox presentation.
 */
 
 class Screen {
@@ -241,10 +197,14 @@ public:
     Screen(SDL_Window *window, int surface_w, int surface_h);
     ~Screen();
 
+    bool is_valid() const { return m_renderer != nullptr && m_texture != nullptr && m_sdlsurface != nullptr; }
+
     void update_all();
     void update_rect(const Rect &r);
     void flush_updates();
     void reinitScaler();
+    void set_brightness_scale(float b);
+    float get_brightness_scale() const { return m_brightness; }
 
     /* ---------- Accessors ---------- */
 
@@ -259,6 +219,10 @@ public:
     int window_width() const;
     int window_height() const;
 
+    SDL_Rect get_viewport() const;
+    void window_to_screen(float wx, float wy, int &sx, int &sy) const;
+    void window_to_screen(int wx, int wy, int &sx, int &sy) const;
+
     /* ---------- Static methods ---------- */
 
     static Screen *get_instance();
@@ -268,15 +232,19 @@ private:
     static Screen *m_instance;
 
     SDL_Window *m_window;
+    SDL_Renderer *m_renderer;
+    SDL_Texture *m_texture;
     std::unique_ptr<Surface> m_surface;
     SDL_Surface *m_sdlsurface;
     RectList dirtyRects;
     bool updateAll;
+    bool needsPresent;
+    int last_window_w;
+    int last_window_h;
+    float m_brightness;
 
     Screen(const Screen &);
     Screen &operator=(const Screen &);
-
-    std::unique_ptr<Scaler> m_scaler;
 };
 
 /* -------------------- Graphics primitives -------------------- */
@@ -381,7 +349,7 @@ Surface *DisplayFormat(Surface *s);
 
 // Load an image using SDL_image and convert it to an optimized format.
 std::unique_ptr<Surface> LoadImage(const char *filename);
-std::unique_ptr<Surface> LoadImage(SDL_RWops *src, int freesrc);
+std::unique_ptr<Surface> LoadImage(SDL_IOStream *src, bool freesrc = true);
 
 // Overlay a rectangle `rect' in `s' with a transparent colored box.
 void TintRect(Surface *s, Rect rect, Uint8 r, Uint8 g, Uint8 b, Uint8 a);

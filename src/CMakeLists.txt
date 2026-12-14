@@ -1,7 +1,4 @@
-configure_file(config.h.cmake.in config.h)
-include_directories(${CMAKE_CURRENT_BINARY_DIR})
-
-add_executable(enigma
+add_executable(enigma WIN32
     actors/Balls.cc
     actors/Balls.hh
     actors/BugActor.cc
@@ -216,6 +213,7 @@ add_executable(enigma
     stones/GreenBrownStone.hh
     stones/IceBlock.cc
     stones/IceBlock.hh
+    stones/InkwellStone.cc
     stones/InkwellStone.hh
     stones/JambStone.cc
     stones/JambStone.hh
@@ -331,10 +329,6 @@ add_executable(enigma
     laser.hh
     LocalToXML.cc
     LocalToXML.hh
-    lua-display.hh
-    lua-ecl.hh
-    lua-enigma.hh
-    lua-global.hh
     lua.cc
     lua.hh
     main.cc
@@ -345,7 +339,6 @@ add_executable(enigma
     MouseCursor.hh
     MusicManager.cc
     MusicManager.hh
-    net_enet.cc
     netgame.cc
     netgame.hh
     network.cc
@@ -410,43 +403,67 @@ add_executable(enigma
     )
 
 add_custom_command(
-    OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/lua-display.cc
-    COMMAND tolua -o ${CMAKE_CURRENT_BINARY_DIR}/lua-display.cc -H lua-display.hh -n display ${CMAKE_CURRENT_SOURCE_DIR}/display-lua.pkg
+    OUTPUT
+        ${CMAKE_CURRENT_BINARY_DIR}/lua-display.cc
+        ${CMAKE_CURRENT_BINARY_DIR}/lua-display.hh
+    COMMAND tolua -o ${CMAKE_CURRENT_BINARY_DIR}/lua-display.cc -H ${CMAKE_CURRENT_BINARY_DIR}/lua-display.hh -n display ${CMAKE_CURRENT_SOURCE_DIR}/display-lua.pkg
     DEPENDS tolua display-lua.pkg
     )
 add_custom_command(
-    OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/lua-enigma.cc
-    COMMAND tolua -o ${CMAKE_CURRENT_BINARY_DIR}/lua-enigma.cc -H lua-enigma.hh -n enigma ${CMAKE_CURRENT_SOURCE_DIR}/enigma-lua.pkg
+    OUTPUT
+        ${CMAKE_CURRENT_BINARY_DIR}/lua-enigma.cc
+        ${CMAKE_CURRENT_BINARY_DIR}/lua-enigma.hh
+    COMMAND tolua -o ${CMAKE_CURRENT_BINARY_DIR}/lua-enigma.cc -H ${CMAKE_CURRENT_BINARY_DIR}/lua-enigma.hh -n enigma ${CMAKE_CURRENT_SOURCE_DIR}/enigma-lua.pkg
     DEPENDS tolua enigma-lua.pkg
     )
 add_custom_command(
-    OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/lua-global.cc
-    COMMAND tolua -o ${CMAKE_CURRENT_BINARY_DIR}/lua-global.cc -H lua-global.hh -n global ${CMAKE_CURRENT_SOURCE_DIR}/global-lua.pkg
+    OUTPUT
+        ${CMAKE_CURRENT_BINARY_DIR}/lua-global.cc
+        ${CMAKE_CURRENT_BINARY_DIR}/lua-global.hh
+    COMMAND tolua -o ${CMAKE_CURRENT_BINARY_DIR}/lua-global.cc -H ${CMAKE_CURRENT_BINARY_DIR}/lua-global.hh -n global ${CMAKE_CURRENT_SOURCE_DIR}/global-lua.pkg
     DEPENDS tolua global-lua.pkg
     )
 add_custom_command(
-    OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/lua-ecl.cc
-    COMMAND tolua -o ${CMAKE_CURRENT_BINARY_DIR}/lua-ecl.cc -H lua-ecl.hh -n px ${CMAKE_CURRENT_SOURCE_DIR}/ecl-lua.pkg
+    OUTPUT
+        ${CMAKE_CURRENT_BINARY_DIR}/lua-ecl.cc
+        ${CMAKE_CURRENT_BINARY_DIR}/lua-ecl.hh
+    COMMAND tolua -o ${CMAKE_CURRENT_BINARY_DIR}/lua-ecl.cc -H ${CMAKE_CURRENT_BINARY_DIR}/lua-ecl.hh -n px ${CMAKE_CURRENT_SOURCE_DIR}/ecl-lua.pkg
     DEPENDS tolua ecl-lua.pkg
     )
 target_sources(enigma PRIVATE
     ${CMAKE_CURRENT_BINARY_DIR}/lua-display.cc
+    ${CMAKE_CURRENT_BINARY_DIR}/lua-display.hh
     ${CMAKE_CURRENT_BINARY_DIR}/lua-ecl.cc
+    ${CMAKE_CURRENT_BINARY_DIR}/lua-ecl.hh
     ${CMAKE_CURRENT_BINARY_DIR}/lua-enigma.cc
+    ${CMAKE_CURRENT_BINARY_DIR}/lua-enigma.hh
     ${CMAKE_CURRENT_BINARY_DIR}/lua-global.cc
+    ${CMAKE_CURRENT_BINARY_DIR}/lua-global.hh
     )
 
+if (WIN32)
+    target_sources(enigma PRIVATE enigma.rc)
+endif()
 
 target_include_directories(enigma
-    PRIVATE . gui lev ${CMAKE_SOURCE_DIR}/lib-src
+    PRIVATE
+        ${CMAKE_BINARY_DIR}
+        ${CMAKE_CURRENT_BINARY_DIR}
+        .
+        gui
+        lev
+        ${CMAKE_SOURCE_DIR}/lib-src
     )
+if (Intl_FOUND)
+    target_include_directories(enigma PRIVATE ${Intl_INCLUDE_DIRS})
+endif()
 
 target_link_libraries(enigma
     ${Intl_LIBRARIES}
-    SDL2::Core
-    SDL2::Image
-    SDL2::Mixer
-    SDL2::TTF
+    SDL3::SDL3
+    SDL3_image::SDL3_image
+    SDL3_mixer::SDL3_mixer
+    SDL3_ttf::SDL3_ttf
     ZLIB::ZLIB
     XercesC::XercesC
     CURL::libcurl
@@ -457,4 +474,114 @@ target_link_libraries(enigma
     oxydlib
 )
 
-install(TARGETS enigma DESTINATION bin)
+install(TARGETS enigma DESTINATION ${CMAKE_INSTALL_BINDIR})
+
+if (WIN32)
+    set(_enigma_dll_search_dirs "")
+    foreach(_prefix IN LISTS CMAKE_PREFIX_PATH)
+        list(APPEND _enigma_dll_search_dirs "${_prefix}/bin")
+    endforeach()
+    foreach(_lib_path IN ITEMS ${XercesC_LIBRARY} ${ZLIB_LIBRARY})
+        if (EXISTS "${_lib_path}")
+            get_filename_component(_lib_dir "${_lib_path}" DIRECTORY)
+            list(APPEND _enigma_dll_search_dirs "${_lib_dir}" "${_lib_dir}/../bin")
+        endif()
+    endforeach()
+    list(REMOVE_DUPLICATES _enigma_dll_search_dirs)
+
+    set(_enigma_dll_debug_dirs "")
+    foreach(_prefix IN LISTS CMAKE_PREFIX_PATH)
+        if (EXISTS "${_prefix}/debug/bin")
+            list(APPEND _enigma_dll_debug_dirs "${_prefix}/debug/bin")
+        endif()
+    endforeach()
+
+    if (CMAKE_VERSION VERSION_GREATER_EQUAL "3.21")
+        set(_enigma_direct_dlls "$<TARGET_RUNTIME_DLLS:enigma>")
+    else()
+        set(_enigma_direct_dlls "")
+    endif()
+
+    set(_enigma_copy_dlls_script "${CMAKE_CURRENT_BINARY_DIR}/copy_runtime_dlls_$<CONFIG>.cmake")
+    file(GENERATE OUTPUT "${_enigma_copy_dlls_script}" CONTENT "
+if (POLICY CMP0207)
+    cmake_policy(SET CMP0207 NEW)
+endif()
+if (NOT DEFINED DEST_DIR OR DEST_DIR STREQUAL \"\")
+    set(DEST_DIR \"$<TARGET_FILE_DIR:enigma>\")
+endif()
+file(MAKE_DIRECTORY \"\${DEST_DIR}\")
+
+set(_direct_dlls \"${_enigma_direct_dlls}\")
+set(_search_dirs \"\")
+foreach(_dll IN LISTS _direct_dlls)
+    if (EXISTS \"\${_dll}\")
+        get_filename_component(_dll_dir \"\${_dll}\" DIRECTORY)
+        list(APPEND _search_dirs \"\${_dll_dir}\")
+        execute_process(COMMAND \"\${CMAKE_COMMAND}\" -E copy_if_different \"\${_dll}\" \"\${DEST_DIR}\")
+    endif()
+endforeach()
+if (\"$<CONFIG>\" STREQUAL \"Debug\")
+    list(APPEND _search_dirs \"${_enigma_dll_debug_dirs}\")
+endif()
+list(APPEND _search_dirs \"${_enigma_dll_search_dirs}\")
+list(REMOVE_DUPLICATES _search_dirs)
+
+set(_existing_search_dirs \"\")
+foreach(_dir IN LISTS _search_dirs)
+    if (EXISTS \"\${_dir}\")
+        get_filename_component(_norm_dir \"\${_dir}\" ABSOLUTE)
+        list(APPEND _existing_search_dirs \"\${_norm_dir}\")
+    endif()
+endforeach()
+list(REMOVE_DUPLICATES _existing_search_dirs)
+
+file(GET_RUNTIME_DEPENDENCIES
+    EXECUTABLES \"$<TARGET_FILE:enigma>\"
+    RESOLVED_DEPENDENCIES_VAR _resolved
+    UNRESOLVED_DEPENDENCIES_VAR _unresolved
+    DIRECTORIES \${_existing_search_dirs}
+    PRE_EXCLUDE_REGEXES
+        \"^[Aa][Pp][Ii]-[Mm][Ss]-\"
+        \"^[Ee][Xx][Tt]-[Mm][Ss]-\"
+        \"^[Hh][Vv][Ss][Ii]\"
+    POST_EXCLUDE_REGEXES
+        \".*[Ss][Yy][Ss][Tt][Ee][Mm]32/.*\"
+        \".*[Ss][Yy][Ss][Ww][Oo][Ww]64/.*\"
+        \".*[Ww][Ii][Nn][Ss][Xx][Ss]/.*\"
+)
+
+get_filename_component(_dest_abs \"\${DEST_DIR}\" ABSOLUTE)
+foreach(_dep IN LISTS _resolved)
+    get_filename_component(_dep_dir \"\${_dep}\" DIRECTORY)
+    get_filename_component(_dep_dir_abs \"\${_dep_dir}\" ABSOLUTE)
+    if (NOT _dep_dir_abs STREQUAL _dest_abs)
+        execute_process(COMMAND \"\${CMAKE_COMMAND}\" -E copy_if_different \"\${_dep}\" \"\${DEST_DIR}\")
+    endif()
+endforeach()
+
+# Also copy dynamically loaded SDL3_mixer decoder plugins (e.g. libxmp for .s3m) if present
+foreach(_plugin IN ITEMS libxmp.dll)
+    foreach(_dir IN LISTS _existing_search_dirs)
+        if (EXISTS \"\${_dir}/\${_plugin}\")
+            execute_process(COMMAND \"\${CMAKE_COMMAND}\" -E copy_if_different \"\${_dir}/\${_plugin}\" \"\${DEST_DIR}\")
+            break()
+        endif()
+    endforeach()
+endforeach()
+")
+
+    add_custom_command(TARGET enigma POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -DDEST_DIR=$<TARGET_FILE_DIR:enigma> -P "${_enigma_copy_dlls_script}"
+        COMMENT "Copying runtime DLLs to output directory"
+    )
+    install(CODE "
+        set(_script \"${CMAKE_CURRENT_BINARY_DIR}/copy_runtime_dlls_\${CMAKE_INSTALL_CONFIG_NAME}.cmake\")
+        if (NOT EXISTS \"\${_script}\")
+            set(_script \"${CMAKE_CURRENT_BINARY_DIR}/copy_runtime_dlls_.cmake\")
+        endif()
+        if (EXISTS \"\${_script}\")
+            execute_process(COMMAND \"${CMAKE_COMMAND}\" \"-DDEST_DIR=\${CMAKE_INSTALL_PREFIX}/${CMAKE_INSTALL_BINDIR}\" -P \"\${_script}\")
+        endif()
+    ")
+endif()

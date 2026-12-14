@@ -1,7 +1,3 @@
-#SUBDIRS = gfx schemas levels music soundsets gfx16 gfx32 gfx40 gfx48 gfx64
-add_subdirectory(fonts)
-add_subdirectory(music)
-
 install(FILES
         api1init.lua
         api2init.lua
@@ -12,10 +8,35 @@ install(FILES
         models-32.lua
         models-40.lua
         models-48.lua
+        models-64.lua
         startup.lua
         sound-defaults.lua
         compat.lua
         security.lua
         ratings.xml
-        DESTINATION data)
+        DESTINATION ${ENIGMA_INSTALL_DATADIR})
+
+install(DIRECTORY
+        fonts
+        gfx
+        gfx16
+        gfx32
+        gfx32-050
+        gfx32-retro
+        gfx32-retro2
+        gfx40
+        gfx48
+        gfx64
+        levels
+        music
+        schemas
+        soundsets
+        DESTINATION ${ENIGMA_INSTALL_DATADIR}
+        PATTERN "CMakeLists.txt" EXCLUDE
+        PATTERN ".gitignore" EXCLUDE
+        PATTERN "mkfonts.sh" EXCLUDE)
+
+install(DIRECTORY locale
+        DESTINATION ${ENIGMA_INSTALL_DATADIR}
+        FILES_MATCHING PATTERN "*.po")
 
