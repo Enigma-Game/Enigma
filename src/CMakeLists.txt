@@ -1,8 +1,3 @@
-include(CheckIncludeFile)
-check_include_file(dirent.h HAVE_DIRENT_H)
-configure_file(config.h.cmake.in config.h)
-include_directories(${CMAKE_CURRENT_BINARY_DIR})
-
 add_executable(enigma WIN32
     actors/Balls.cc
     actors/Balls.hh
@@ -413,36 +408,60 @@ add_executable(enigma WIN32
     )
 
 add_custom_command(
-    OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/lua-display.cc
-    COMMAND tolua -o ${CMAKE_CURRENT_BINARY_DIR}/lua-display.cc -H lua-display.hh -n display ${CMAKE_CURRENT_SOURCE_DIR}/display-lua.pkg
+    OUTPUT
+        ${CMAKE_CURRENT_BINARY_DIR}/lua-display.cc
+        ${CMAKE_CURRENT_BINARY_DIR}/lua-display.hh
+    COMMAND tolua -o ${CMAKE_CURRENT_BINARY_DIR}/lua-display.cc -H ${CMAKE_CURRENT_BINARY_DIR}/lua-display.hh -n display ${CMAKE_CURRENT_SOURCE_DIR}/display-lua.pkg
     DEPENDS tolua display-lua.pkg
     )
 add_custom_command(
-    OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/lua-enigma.cc
-    COMMAND tolua -o ${CMAKE_CURRENT_BINARY_DIR}/lua-enigma.cc -H lua-enigma.hh -n enigma ${CMAKE_CURRENT_SOURCE_DIR}/enigma-lua.pkg
+    OUTPUT
+        ${CMAKE_CURRENT_BINARY_DIR}/lua-enigma.cc
+        ${CMAKE_CURRENT_BINARY_DIR}/lua-enigma.hh
+    COMMAND tolua -o ${CMAKE_CURRENT_BINARY_DIR}/lua-enigma.cc -H ${CMAKE_CURRENT_BINARY_DIR}/lua-enigma.hh -n enigma ${CMAKE_CURRENT_SOURCE_DIR}/enigma-lua.pkg
     DEPENDS tolua enigma-lua.pkg
     )
 add_custom_command(
-    OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/lua-global.cc
-    COMMAND tolua -o ${CMAKE_CURRENT_BINARY_DIR}/lua-global.cc -H lua-global.hh -n global ${CMAKE_CURRENT_SOURCE_DIR}/global-lua.pkg
+    OUTPUT
+        ${CMAKE_CURRENT_BINARY_DIR}/lua-global.cc
+        ${CMAKE_CURRENT_BINARY_DIR}/lua-global.hh
+    COMMAND tolua -o ${CMAKE_CURRENT_BINARY_DIR}/lua-global.cc -H ${CMAKE_CURRENT_BINARY_DIR}/lua-global.hh -n global ${CMAKE_CURRENT_SOURCE_DIR}/global-lua.pkg
     DEPENDS tolua global-lua.pkg
     )
 add_custom_command(
-    OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/lua-ecl.cc
-    COMMAND tolua -o ${CMAKE_CURRENT_BINARY_DIR}/lua-ecl.cc -H lua-ecl.hh -n px ${CMAKE_CURRENT_SOURCE_DIR}/ecl-lua.pkg
+    OUTPUT
+        ${CMAKE_CURRENT_BINARY_DIR}/lua-ecl.cc
+        ${CMAKE_CURRENT_BINARY_DIR}/lua-ecl.hh
+    COMMAND tolua -o ${CMAKE_CURRENT_BINARY_DIR}/lua-ecl.cc -H ${CMAKE_CURRENT_BINARY_DIR}/lua-ecl.hh -n px ${CMAKE_CURRENT_SOURCE_DIR}/ecl-lua.pkg
     DEPENDS tolua ecl-lua.pkg
     )
 target_sources(enigma PRIVATE
     ${CMAKE_CURRENT_BINARY_DIR}/lua-display.cc
+    ${CMAKE_CURRENT_BINARY_DIR}/lua-display.hh
     ${CMAKE_CURRENT_BINARY_DIR}/lua-ecl.cc
+    ${CMAKE_CURRENT_BINARY_DIR}/lua-ecl.hh
     ${CMAKE_CURRENT_BINARY_DIR}/lua-enigma.cc
+    ${CMAKE_CURRENT_BINARY_DIR}/lua-enigma.hh
     ${CMAKE_CURRENT_BINARY_DIR}/lua-global.cc
+    ${CMAKE_CURRENT_BINARY_DIR}/lua-global.hh
     )
 
+if (WIN32)
+    target_sources(enigma PRIVATE enigma.rc)
+endif()
 
 target_include_directories(enigma
-    PRIVATE . gui lev ${CMAKE_SOURCE_DIR}/lib-src
+    PRIVATE
+        ${CMAKE_BINARY_DIR}
+        ${CMAKE_CURRENT_BINARY_DIR}
+        .
+        gui
+        lev
+        ${CMAKE_SOURCE_DIR}/lib-src
     )
+if (Intl_FOUND)
+    target_include_directories(enigma PRIVATE ${Intl_INCLUDE_DIRS})
+endif()
 
 target_link_libraries(enigma
     ${Intl_LIBRARIES}
@@ -460,7 +479,7 @@ target_link_libraries(enigma
     oxydlib
 )
 
-install(TARGETS enigma DESTINATION bin)
+install(TARGETS enigma DESTINATION ${CMAKE_INSTALL_BINDIR})
 
 if (WIN32)
     set(_enigma_dll_search_dirs "")
@@ -567,7 +586,7 @@ endforeach()
             set(_script \"${CMAKE_CURRENT_BINARY_DIR}/copy_runtime_dlls_.cmake\")
         endif()
         if (EXISTS \"\${_script}\")
-            execute_process(COMMAND \"${CMAKE_COMMAND}\" \"-DDEST_DIR=\${CMAKE_INSTALL_PREFIX}/bin\" -P \"\${_script}\")
+            execute_process(COMMAND \"${CMAKE_COMMAND}\" \"-DDEST_DIR=\${CMAKE_INSTALL_PREFIX}/${CMAKE_INSTALL_BINDIR}\" -P \"\${_script}\")
         endif()
     ")
 endif()

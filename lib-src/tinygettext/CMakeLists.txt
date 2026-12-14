@@ -32,14 +32,15 @@
 
 cmake_policy(SET CMP0005 NEW)
 
+### CMake configuration
+
+cmake_minimum_required(VERSION 3.16)
+
 ## Project name to use as command prefix
 
 project(tinygettext)
 set(VERSION "0.1")
 
-### CMake configuration
-
-cmake_minimum_required(VERSION 3.5)
 if(COMMAND cmake_policy)
 	CMAKE_POLICY(SET CMP0003 NEW)
 endif(COMMAND cmake_policy)

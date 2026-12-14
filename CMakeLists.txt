@@ -1,4 +1,4 @@
-cmake_minimum_required(VERSION 3.14)
+cmake_minimum_required(VERSION 3.16)
 
 # Automatically locate vcpkg toolchain from VCPKG_ROOT if not explicitly provided
 if (NOT DEFINED CMAKE_TOOLCHAIN_FILE AND DEFINED ENV{VCPKG_ROOT} AND EXISTS "$ENV{VCPKG_ROOT}/scripts/buildsystems/vcpkg.cmake")
@@ -8,13 +8,24 @@ if (DEFINED CMAKE_TOOLCHAIN_FILE AND NOT _VCPKG_TOOLCHAIN)
     include("${CMAKE_TOOLCHAIN_FILE}")
 endif()
 
-project(Enigma VERSION 1.3)
+project(Enigma VERSION 1.30)
 
 set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
 if (MSVC)
     add_compile_options(/permissive-)
     add_link_options(/MAP)
 endif()
+
+include(GNUInstallDirs)
+include(CheckIncludeFile)
+include(CheckFunctionExists)
+include(CheckSymbolExists)
+
+option(ENIGMA_USE_SOURCE_DATA_DIR "Use source tree paths for data/doc/locale (set OFF for installed builds)" ON)
+option(ENIGMA_ENABLE_ASSERT "Enable runtime assertions" ON)
+option(ENIGMA_ENABLE_EXPERIMENTAL "Enable experimental features" OFF)
+option(ENIGMA_BUILD_TOOLS "Build extra developer tools (ttf2bmf, oxydlib utilities)" OFF)
 
 # Search for additional cmake modules in cmake/
 set(CMAKE_MODULE_PATH ${CMAKE_MODULE_PATH} "${CMAKE_SOURCE_DIR}/cmake/")
@@ -26,11 +37,15 @@ find_package(SDL3_mixer REQUIRED)
 find_package(XercesC REQUIRED)
 find_package(ZLIB REQUIRED)
 find_package(CURL REQUIRED)
+find_package(Intl)
 
-Include(FindIntl)
+check_include_file(dirent.h HAVE_DIRENT_H)
+check_function_exists(setlocale HAVE_SETLOCALE)
+check_symbol_exists(LC_MESSAGES "locale.h" HAVE_LC_MESSAGES)
+configure_file(src/config.h.cmake.in ${CMAKE_BINARY_DIR}/config.h)
 
-include(GNUInstallDirs)
-option(ENIGMA_USE_SOURCE_DATA_DIR "Use source tree paths for data/doc/locale when running from a build directory" ON)
+set(ENIGMA_INSTALL_DATADIR "${CMAKE_INSTALL_DATADIR}/enigma")
+
 if (ENIGMA_USE_SOURCE_DATA_DIR)
     set(ENIGMA_SYSTEM_DATA_DIR "${CMAKE_SOURCE_DIR}/data" CACHE PATH "System data directory")
     set(ENIGMA_DOC_DIR "${CMAKE_SOURCE_DIR}/doc" CACHE PATH "Documentation directory")
@@ -38,10 +53,15 @@ if (ENIGMA_USE_SOURCE_DATA_DIR)
 else()
     set(ENIGMA_SYSTEM_DATA_DIR "${CMAKE_INSTALL_FULL_DATADIR}/enigma" CACHE PATH "System data directory")
     set(ENIGMA_DOC_DIR "${CMAKE_INSTALL_FULL_DOCDIR}" CACHE PATH "Documentation directory")
-    set(ENIGMA_LOCALE_DIR "${CMAKE_INSTALL_FULL_LOCALEDIR}" CACHE PATH "Localization directory")
+    set(ENIGMA_LOCALE_DIR "${CMAKE_INSTALL_FULL_DATADIR}/enigma/locale" CACHE PATH "Localization directory")
 endif()
 
-add_compile_definitions(ENABLE_ASSERT="")
+if (ENIGMA_ENABLE_ASSERT)
+    add_compile_definitions(ENABLE_ASSERT="")
+endif()
+if (ENIGMA_ENABLE_EXPERIMENTAL)
+    add_compile_definitions(ENABLE_EXPERIMENTAL=1)
+endif()
 add_compile_definitions(SYSTEM_DATA_DIR="${ENIGMA_SYSTEM_DATA_DIR}")
 add_compile_definitions(DOCDIR="${ENIGMA_DOC_DIR}")
 add_compile_definitions(LOCALEDIR="${ENIGMA_LOCALE_DIR}")
@@ -58,6 +78,8 @@ set(HAVE_SDL ON CACHE BOOL "Use SDL_iconv instead of system iconv" FORCE)
 
 add_subdirectory(lib-src)
 add_subdirectory(data)
+add_subdirectory(doc)
+add_subdirectory(etc)
 add_subdirectory(src)
 add_subdirectory(tools)
 

@@ -19,14 +19,11 @@ See `doc/REQUIREMENTS` for more information.
 
 ## Building
 
-On Windows, install or extract the official development packages (e.g. `SDL3-devel-*-VC.zip`) and add them to `CMAKE_PREFIX_PATH`.
-Alternatively, use modern IDEs such as e.g CLion to download the reqruired packages after import using vcpkg.
-Then start the building process.
+On Windows, install or extract the official development packages (e.g. `SDL3-devel-*-VC.zip`) and add them to `CMAKE_PREFIX_PATH`, or use `vcpkg` (`VCPKG_ROOT` / `CMAKE_TOOLCHAIN_FILE`). With CMake 3.21+, runtime DLLs linked by Enigma are copied automatically next to `enigma.exe` on build and included during `cmake --install`.
 
-On Linux or macOS with package managers (e.g., Homebrew, or distro packages etc.), in the project root folder:
+On Linux or macOS with package managers (e.g., Homebrew or distro packages), in the project root folder:
 
 ```sh
 cmake -B build
 cmake --build build
 ```
-The build is then started.

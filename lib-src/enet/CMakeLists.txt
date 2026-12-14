@@ -1,10 +1,10 @@
-add_compile_definitions(HAS_SOCKLEN_T=)
-
 add_library(enet
-    host.c list.c callbacks.c packet.c peer.c protocol.c unix.c win32.c)
-target_include_directories(enet PUBLIC include)
-
-
+    host.c list.c callbacks.c packet.c peer.c protocol.c)
 if (WIN32)
+    target_sources(enet PRIVATE win32.c)
     target_link_libraries(enet PUBLIC ws2_32 winmm)
+else()
+    target_sources(enet PRIVATE unix.c)
 endif()
+target_compile_definitions(enet PRIVATE HAS_SOCKLEN_T=1)
+target_include_directories(enet PUBLIC include)

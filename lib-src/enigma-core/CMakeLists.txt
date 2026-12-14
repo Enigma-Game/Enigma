@@ -30,7 +30,10 @@ add_library(enigma-core
     SDL_gfxPrimitives.h
     SDL_gfxPrimitives_font.h
 )
-target_include_directories(enigma-core PUBLIC . )
+target_compile_definitions(enigma-core PRIVATE HAVE_CONFIG_H=1)
+target_include_directories(enigma-core
+    PUBLIC .
+    PRIVATE ${CMAKE_BINARY_DIR})
 target_link_libraries(enigma-core
     SDL3::SDL3
     SDL3_image::SDL3_image
