@@ -32,7 +32,6 @@ install(DIRECTORY
         schemas
         soundsets
         DESTINATION ${ENIGMA_INSTALL_DATADIR}
-        PATTERN "Makefile.am" EXCLUDE
         PATTERN "CMakeLists.txt" EXCLUDE
         PATTERN ".gitignore" EXCLUDE
         PATTERN "mkfonts.sh" EXCLUDE)

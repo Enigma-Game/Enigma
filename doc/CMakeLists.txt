@@ -10,12 +10,10 @@ install(FILES
 
 install(DIRECTORY images
         DESTINATION ${CMAKE_INSTALL_DOCDIR}
-        PATTERN "Makefile.am" EXCLUDE
         PATTERN ".gitignore" EXCLUDE)
 
 install(DIRECTORY manual/images
         DESTINATION ${CMAKE_INSTALL_DOCDIR}/manual
-        PATTERN "Makefile.am" EXCLUDE
         PATTERN ".gitignore" EXCLUDE)
 
 install(FILES
@@ -29,5 +27,4 @@ install(FILES
 
 install(DIRECTORY reference/images
         DESTINATION ${CMAKE_INSTALL_DOCDIR}/reference
-        PATTERN "Makefile.am" EXCLUDE
         PATTERN ".gitignore" EXCLUDE)
