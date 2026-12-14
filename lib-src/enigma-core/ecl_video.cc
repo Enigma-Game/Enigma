@@ -23,11 +23,481 @@
 #include "ecl_util.hh"
 
 #include <SDL3_image/SDL_image.h>
-#include "SDL_gfxPrimitives.h"
 
+#include <algorithm>
 #include <cassert>
+#include <cstdlib>
 #include <memory>
 #include <cstdio>
+
+namespace {
+
+/* Line and anti-aliased line drawing adapted directly from SDL_gfxPrimitives
+   (originally by Andreas Schiffler, LGPL). */
+
+constexpr int CLIP_LEFT_EDGE   = 0x1;
+constexpr int CLIP_RIGHT_EDGE  = 0x2;
+constexpr int CLIP_BOTTOM_EDGE = 0x4;
+constexpr int CLIP_TOP_EDGE    = 0x8;
+
+inline SDL_Rect getSurfaceClip(SDL_Surface *s) {
+    SDL_Rect r = {0, 0, s ? s->w : 0, s ? s->h : 0};
+    if (s)
+        SDL_GetSurfaceClipRect(s, &r);
+    return r;
+}
+
+int putPixelAlpha(SDL_Surface *surface, Sint16 x, Sint16 y, Uint32 color, Uint8 alpha) {
+    const SDL_PixelFormatDetails *fmt = SDL_GetPixelFormatDetails(surface->format);
+    Uint32 Rmask = fmt->Rmask, Gmask = fmt->Gmask, Bmask = fmt->Bmask, Amask = fmt->Amask;
+    Uint32 R, G, B, A = 0;
+    SDL_Rect clip = getSurfaceClip(surface);
+
+    if (x >= clip.x && x < clip.x + clip.w && y >= clip.y && y < clip.y + clip.h) {
+        switch (fmt->bytes_per_pixel) {
+        case 1: {
+            if (alpha == 255) {
+                *((Uint8 *)surface->pixels + y * surface->pitch + x) = static_cast<Uint8>(color);
+            } else {
+                Uint8 *pixel = (Uint8 *)surface->pixels + y * surface->pitch + x;
+                SDL_Palette *pal = SDL_GetSurfacePalette(surface);
+                if (pal) {
+                    Uint8 dR = pal->colors[*pixel].r;
+                    Uint8 dG = pal->colors[*pixel].g;
+                    Uint8 dB = pal->colors[*pixel].b;
+                    Uint8 sR = pal->colors[color].r;
+                    Uint8 sG = pal->colors[color].g;
+                    Uint8 sB = pal->colors[color].b;
+                    dR = static_cast<Uint8>(dR + (((sR - dR) * alpha) >> 8));
+                    dG = static_cast<Uint8>(dG + (((sG - dG) * alpha) >> 8));
+                    dB = static_cast<Uint8>(dB + (((sB - dB) * alpha) >> 8));
+                    *pixel = static_cast<Uint8>(SDL_MapRGB(fmt, pal, dR, dG, dB));
+                }
+            }
+            break;
+        }
+        case 2: {
+            Uint16 *pixel = (Uint16 *)surface->pixels + y * surface->pitch / 2 + x;
+            if (alpha == 255) {
+                *pixel = static_cast<Uint16>(color);
+            } else {
+                Uint32 dc = *pixel;
+                R = ((dc & Rmask) + ((((color & Rmask) - (dc & Rmask)) * alpha) >> 8)) & Rmask;
+                G = ((dc & Gmask) + ((((color & Gmask) - (dc & Gmask)) * alpha) >> 8)) & Gmask;
+                B = ((dc & Bmask) + ((((color & Bmask) - (dc & Bmask)) * alpha) >> 8)) & Bmask;
+                if (Amask)
+                    A = ((dc & Amask) + ((((color & Amask) - (dc & Amask)) * alpha) >> 8)) & Amask;
+                *pixel = static_cast<Uint16>(R | G | B | A);
+            }
+            break;
+        }
+        case 3: {
+            Uint8 *pix = (Uint8 *)surface->pixels + y * surface->pitch + x * 3;
+            Uint8 rshift8 = fmt->Rshift / 8;
+            Uint8 gshift8 = fmt->Gshift / 8;
+            Uint8 bshift8 = fmt->Bshift / 8;
+            Uint8 ashift8 = fmt->Ashift / 8;
+            if (alpha == 255) {
+                *(pix + rshift8) = static_cast<Uint8>(color >> fmt->Rshift);
+                *(pix + gshift8) = static_cast<Uint8>(color >> fmt->Gshift);
+                *(pix + bshift8) = static_cast<Uint8>(color >> fmt->Bshift);
+                *(pix + ashift8) = static_cast<Uint8>(color >> fmt->Ashift);
+            } else {
+                Uint8 dR = *(pix + rshift8);
+                Uint8 dG = *(pix + gshift8);
+                Uint8 dB = *(pix + bshift8);
+                Uint8 dA = *(pix + ashift8);
+                Uint8 sR = (color >> fmt->Rshift) & 0xff;
+                Uint8 sG = (color >> fmt->Gshift) & 0xff;
+                Uint8 sB = (color >> fmt->Bshift) & 0xff;
+                Uint8 sA = (color >> fmt->Ashift) & 0xff;
+                *(pix + rshift8) = static_cast<Uint8>(dR + (((sR - dR) * alpha) >> 8));
+                *(pix + gshift8) = static_cast<Uint8>(dG + (((sG - dG) * alpha) >> 8));
+                *(pix + bshift8) = static_cast<Uint8>(dB + (((sB - dB) * alpha) >> 8));
+                *(pix + ashift8) = static_cast<Uint8>(dA + (((sA - dA) * alpha) >> 8));
+            }
+            break;
+        }
+        case 4: {
+            Uint32 *pixel = (Uint32 *)surface->pixels + y * surface->pitch / 4 + x;
+            if (alpha == 255) {
+                *pixel = color;
+            } else {
+                Uint32 dc = *pixel;
+                R = ((dc & Rmask) + ((((color & Rmask) - (dc & Rmask)) * alpha) >> 8)) & Rmask;
+                G = ((dc & Gmask) + ((((color & Gmask) - (dc & Gmask)) * alpha) >> 8)) & Gmask;
+                B = ((dc & Bmask) + ((((color & Bmask) - (dc & Bmask)) * alpha) >> 8)) & Bmask;
+                if (Amask)
+                    A = ((dc & Amask) + ((((color & Amask) - (dc & Amask)) * alpha) >> 8)) & Amask;
+                *pixel = R | G | B | A;
+            }
+            break;
+        }
+        }
+    }
+    return 0;
+}
+
+int pixelColorNolock(SDL_Surface *dst, Sint16 x, Sint16 y, Uint32 color) {
+    Uint8 alpha = color & 0x000000ff;
+    Uint32 mcolor = SDL_MapRGBA(SDL_GetPixelFormatDetails(dst->format), nullptr,
+                                (color & 0xff000000) >> 24, (color & 0x00ff0000) >> 16,
+                                (color & 0x0000ff00) >> 8, alpha);
+    return putPixelAlpha(dst, x, y, mcolor, alpha);
+}
+
+int pixelColor(SDL_Surface *dst, Sint16 x, Sint16 y, Uint32 color) {
+    if (SDL_MUSTLOCK(dst) && !SDL_LockSurface(dst))
+        return -1;
+    int result = pixelColorNolock(dst, x, y, color);
+    if (SDL_MUSTLOCK(dst))
+        SDL_UnlockSurface(dst);
+    return result;
+}
+
+int pixelColorWeightNolock(SDL_Surface *dst, Sint16 x, Sint16 y, Uint32 color, Uint32 weight) {
+    Uint32 a = ((color & 0x000000ffU) * weight) >> 8;
+    return pixelColorNolock(dst, x, y, (color & 0xffffff00U) | a);
+}
+
+int hlineColor(SDL_Surface *dst, Sint16 x1, Sint16 x2, Sint16 y, Uint32 color) {
+    SDL_Rect clip = getSurfaceClip(dst);
+    Sint16 left = clip.x;
+    Sint16 right = clip.x + clip.w - 1;
+    Sint16 top = clip.y;
+    Sint16 bottom = clip.y + clip.h - 1;
+
+    if (x1 > x2)
+        std::swap(x1, x2);
+    if (x1 > right || x2 < left || y < top || y > bottom)
+        return 0;
+    if (x1 < left) x1 = left;
+    if (x2 > right) x2 = right;
+    Sint16 w = x2 - x1;
+    if (w < 0)
+        return 0;
+
+    if (SDL_MUSTLOCK(dst) && !SDL_LockSurface(dst))
+        return -1;
+
+    if ((color & 255) == 255) {
+        const SDL_PixelFormatDetails *fmt = SDL_GetPixelFormatDetails(dst->format);
+        Uint32 mapped = SDL_MapRGBA(fmt, nullptr, (color >> 24) & 0xff, (color >> 16) & 0xff,
+                                    (color >> 8) & 0xff, 255);
+        int bpp = fmt->bytes_per_pixel;
+        Uint8 *pixel = static_cast<Uint8 *>(dst->pixels) + bpp * x1 + dst->pitch * y;
+        for (int i = 0; i <= w; ++i, pixel += bpp) {
+            switch (bpp) {
+            case 1: *pixel = static_cast<Uint8>(mapped); break;
+            case 2: *reinterpret_cast<Uint16 *>(pixel) = static_cast<Uint16>(mapped); break;
+            case 3:
+                if (SDL_BYTEORDER == SDL_BIG_ENDIAN) {
+                    pixel[0] = (mapped >> 16) & 0xff;
+                    pixel[1] = (mapped >> 8) & 0xff;
+                    pixel[2] = mapped & 0xff;
+                } else {
+                    pixel[0] = mapped & 0xff;
+                    pixel[1] = (mapped >> 8) & 0xff;
+                    pixel[2] = (mapped >> 16) & 0xff;
+                }
+                break;
+            default: *reinterpret_cast<Uint32 *>(pixel) = mapped; break;
+            }
+        }
+    } else {
+        for (Sint16 x = x1; x <= x2; ++x)
+            pixelColorNolock(dst, x, y, color);
+    }
+
+    if (SDL_MUSTLOCK(dst))
+        SDL_UnlockSurface(dst);
+    return 0;
+}
+
+int vlineColor(SDL_Surface *dst, Sint16 x, Sint16 y1, Sint16 y2, Uint32 color) {
+    SDL_Rect clip = getSurfaceClip(dst);
+    Sint16 left = clip.x;
+    Sint16 right = clip.x + clip.w - 1;
+    Sint16 top = clip.y;
+    Sint16 bottom = clip.y + clip.h - 1;
+
+    if (y1 > y2)
+        std::swap(y1, y2);
+    if (y2 < top || y1 > bottom || x < left || x > right)
+        return 0;
+    if (y1 < top) y1 = top;
+    if (y2 > bottom) y2 = bottom;
+    Sint16 h = y2 - y1;
+    if (h < 0)
+        return 0;
+
+    if (SDL_MUSTLOCK(dst) && !SDL_LockSurface(dst))
+        return -1;
+
+    if ((color & 255) == 255) {
+        const SDL_PixelFormatDetails *fmt = SDL_GetPixelFormatDetails(dst->format);
+        Uint32 mapped = SDL_MapRGBA(fmt, nullptr, (color >> 24) & 0xff, (color >> 16) & 0xff,
+                                    (color >> 8) & 0xff, 255);
+        int bpp = fmt->bytes_per_pixel;
+        Uint8 *pixel = static_cast<Uint8 *>(dst->pixels) + bpp * x + dst->pitch * y1;
+        for (int i = 0; i <= h; ++i, pixel += dst->pitch) {
+            switch (bpp) {
+            case 1: *pixel = static_cast<Uint8>(mapped); break;
+            case 2: *reinterpret_cast<Uint16 *>(pixel) = static_cast<Uint16>(mapped); break;
+            case 3:
+                if (SDL_BYTEORDER == SDL_BIG_ENDIAN) {
+                    pixel[0] = (mapped >> 16) & 0xff;
+                    pixel[1] = (mapped >> 8) & 0xff;
+                    pixel[2] = mapped & 0xff;
+                } else {
+                    pixel[0] = mapped & 0xff;
+                    pixel[1] = (mapped >> 8) & 0xff;
+                    pixel[2] = (mapped >> 16) & 0xff;
+                }
+                break;
+            default: *reinterpret_cast<Uint32 *>(pixel) = mapped; break;
+            }
+        }
+    } else {
+        for (Sint16 y = y1; y <= y2; ++y)
+            pixelColorNolock(dst, x, y, color);
+    }
+
+    if (SDL_MUSTLOCK(dst))
+        SDL_UnlockSurface(dst);
+    return 0;
+}
+
+int clipEncode(Sint16 x, Sint16 y, Sint16 left, Sint16 top, Sint16 right, Sint16 bottom) {
+    int code = 0;
+    if (x < left) code |= CLIP_LEFT_EDGE;
+    else if (x > right) code |= CLIP_RIGHT_EDGE;
+    if (y < top) code |= CLIP_TOP_EDGE;
+    else if (y > bottom) code |= CLIP_BOTTOM_EDGE;
+    return code;
+}
+
+int clipLine(SDL_Surface *dst, Sint16 *x1, Sint16 *y1, Sint16 *x2, Sint16 *y2) {
+    SDL_Rect clip = getSurfaceClip(dst);
+    Sint16 left = clip.x;
+    Sint16 right = clip.x + clip.w - 1;
+    Sint16 top = clip.y;
+    Sint16 bottom = clip.y + clip.h - 1;
+
+    while (true) {
+        int code1 = clipEncode(*x1, *y1, left, top, right, bottom);
+        int code2 = clipEncode(*x2, *y2, left, top, right, bottom);
+        if (!(code1 | code2))
+            return 1;
+        if (code1 & code2)
+            return 0;
+        if (!code1) {
+            std::swap(*x1, *x2);
+            std::swap(*y1, *y2);
+            code1 = code2;
+        }
+        float m = (*x2 != *x1) ? ((*y2 - *y1) / static_cast<float>(*x2 - *x1)) : 1.0f;
+        if (code1 & CLIP_LEFT_EDGE) {
+            *y1 += static_cast<Sint16>((left - *x1) * m);
+            *x1 = left;
+        } else if (code1 & CLIP_RIGHT_EDGE) {
+            *y1 += static_cast<Sint16>((right - *x1) * m);
+            *x1 = right;
+        } else if (code1 & CLIP_BOTTOM_EDGE) {
+            if (*x2 != *x1)
+                *x1 += static_cast<Sint16>((bottom - *y1) / m);
+            *y1 = bottom;
+        } else if (code1 & CLIP_TOP_EDGE) {
+            if (*x2 != *x1)
+                *x1 += static_cast<Sint16>((top - *y1) / m);
+            *y1 = top;
+        }
+    }
+}
+
+int lineColor(SDL_Surface *dst, Sint16 x1, Sint16 y1, Sint16 x2, Sint16 y2, Uint32 color) {
+    if (!clipLine(dst, &x1, &y1, &x2, &y2))
+        return 0;
+
+    if (x1 == x2) {
+        if (y1 < y2) return vlineColor(dst, x1, y1, y2, color);
+        if (y1 > y2) return vlineColor(dst, x1, y2, y1, color);
+        return pixelColor(dst, x1, y1, color);
+    }
+    if (y1 == y2) {
+        return hlineColor(dst, x1, x2, y1, color);
+    }
+
+    int dx = x2 - x1;
+    int dy = y2 - y1;
+    int sx = (dx >= 0) ? 1 : -1;
+    int sy = (dy >= 0) ? 1 : -1;
+
+    if (SDL_MUSTLOCK(dst) && !SDL_LockSurface(dst))
+        return -1;
+
+    if ((color & 255) == 255) {
+        const SDL_PixelFormatDetails *fmt = SDL_GetPixelFormatDetails(dst->format);
+        Uint32 mapped = SDL_MapRGBA(fmt, nullptr, (color >> 24) & 0xff, (color >> 16) & 0xff,
+                                    (color >> 8) & 0xff, 255);
+        int bpp = fmt->bytes_per_pixel;
+        dx = sx * dx + 1;
+        dy = sy * dy + 1;
+        int pixx = bpp;
+        int pixy = dst->pitch;
+        Uint8 *pixel = static_cast<Uint8 *>(dst->pixels) + pixx * x1 + pixy * y1;
+        pixx *= sx;
+        pixy *= sy;
+        if (dx < dy) {
+            std::swap(dx, dy);
+            std::swap(pixx, pixy);
+        }
+        int y = 0;
+        for (int x = 0; x < dx; ++x, pixel += pixx) {
+            switch (bpp) {
+            case 1: *pixel = static_cast<Uint8>(mapped); break;
+            case 2: *reinterpret_cast<Uint16 *>(pixel) = static_cast<Uint16>(mapped); break;
+            case 3:
+                if (SDL_BYTEORDER == SDL_BIG_ENDIAN) {
+                    pixel[0] = (mapped >> 16) & 0xff;
+                    pixel[1] = (mapped >> 8) & 0xff;
+                    pixel[2] = mapped & 0xff;
+                } else {
+                    pixel[0] = mapped & 0xff;
+                    pixel[1] = (mapped >> 8) & 0xff;
+                    pixel[2] = (mapped >> 16) & 0xff;
+                }
+                break;
+            default: *reinterpret_cast<Uint32 *>(pixel) = mapped; break;
+            }
+            y += dy;
+            if (y >= dx) {
+                y -= dx;
+                pixel += pixy;
+            }
+        }
+    } else {
+        int ax = std::abs(dx) << 1;
+        int ay = std::abs(dy) << 1;
+        int x = x1, y = y1;
+        if (ax > ay) {
+            int d = ay - (ax >> 1);
+            while (x != x2) {
+                pixelColorNolock(dst, static_cast<Sint16>(x), static_cast<Sint16>(y), color);
+                if (d > 0 || (d == 0 && sx == 1)) {
+                    y += sy;
+                    d -= ax;
+                }
+                x += sx;
+                d += ay;
+            }
+        } else {
+            int d = ax - (ay >> 1);
+            while (y != y2) {
+                pixelColorNolock(dst, static_cast<Sint16>(x), static_cast<Sint16>(y), color);
+                if (d > 0 || (d == 0 && sy == 1)) {
+                    x += sx;
+                    d -= ay;
+                }
+                y += sy;
+                d += ax;
+            }
+        }
+        pixelColorNolock(dst, static_cast<Sint16>(x), static_cast<Sint16>(y), color);
+    }
+
+    if (SDL_MUSTLOCK(dst))
+        SDL_UnlockSurface(dst);
+    return 0;
+}
+
+int lineRGBA(SDL_Surface *dst, Sint16 x1, Sint16 y1, Sint16 x2, Sint16 y2,
+             Uint8 r, Uint8 g, Uint8 b, Uint8 a) {
+    return lineColor(dst, x1, y1, x2, y2,
+                     (static_cast<Uint32>(r) << 24) | (static_cast<Uint32>(g) << 16) |
+                     (static_cast<Uint32>(b) << 8) | static_cast<Uint32>(a));
+}
+
+int aalineColorInt(SDL_Surface *dst, Sint16 x1, Sint16 y1, Sint16 x2, Sint16 y2,
+                   Uint32 color, int draw_endpoint) {
+    if (!clipLine(dst, &x1, &y1, &x2, &y2))
+        return 0;
+
+    Sint32 xx0 = x1, yy0 = y1, xx1 = x2, yy1 = y2;
+    if (yy0 > yy1) {
+        std::swap(yy0, yy1);
+        std::swap(xx0, xx1);
+    }
+
+    int dx = xx1 - xx0;
+    int dy = yy1 - yy0;
+    int xdir = 1;
+    if (dx < 0) {
+        xdir = -1;
+        dx = -dx;
+    }
+
+    if (dx == 0) return vlineColor(dst, x1, y1, y2, color);
+    if (dy == 0) return hlineColor(dst, x1, x2, y1, color);
+    if (dx == dy) return lineColor(dst, x1, y1, x2, y2, color);
+
+    int result = 0;
+    Uint32 erracc = 0;
+    constexpr Uint32 intshift = 32 - 8;
+
+    if (SDL_MUSTLOCK(dst) && !SDL_LockSurface(dst))
+        return -1;
+
+    result |= pixelColorNolock(dst, x1, y1, color);
+
+    if (dy > dx) {
+        Uint32 erradj = (static_cast<Uint32>(dx << 16) / static_cast<Uint32>(dy)) << 16;
+        int x0pxdir = xx0 + xdir;
+        while (--dy) {
+            Uint32 erracctmp = erracc;
+            erracc += erradj;
+            if (erracc <= erracctmp) {
+                xx0 = x0pxdir;
+                x0pxdir += xdir;
+            }
+            yy0++;
+            Uint32 wgt = (erracc >> intshift) & 255;
+            result |= pixelColorWeightNolock(dst, static_cast<Sint16>(xx0), static_cast<Sint16>(yy0), color, 255 - wgt);
+            result |= pixelColorWeightNolock(dst, static_cast<Sint16>(x0pxdir), static_cast<Sint16>(yy0), color, wgt);
+        }
+    } else {
+        Uint32 erradj = (static_cast<Uint32>(dy << 16) / static_cast<Uint32>(dx)) << 16;
+        int y0p1 = yy0 + 1;
+        while (--dx) {
+            Uint32 erracctmp = erracc;
+            erracc += erradj;
+            if (erracc <= erracctmp) {
+                yy0 = y0p1;
+                y0p1++;
+            }
+            xx0 += xdir;
+            Uint32 wgt = (erracc >> intshift) & 255;
+            result |= pixelColorWeightNolock(dst, static_cast<Sint16>(xx0), static_cast<Sint16>(yy0), color, 255 - wgt);
+            result |= pixelColorWeightNolock(dst, static_cast<Sint16>(xx0), static_cast<Sint16>(y0p1), color, wgt);
+        }
+    }
+
+    if (draw_endpoint)
+        result |= pixelColorNolock(dst, x2, y2, color);
+
+    if (SDL_MUSTLOCK(dst))
+        SDL_UnlockSurface(dst);
+    return result;
+}
+
+int aalineRGBA(SDL_Surface *dst, Sint16 x1, Sint16 y1, Sint16 x2, Sint16 y2,
+               Uint8 r, Uint8 g, Uint8 b, Uint8 a) {
+    return aalineColorInt(dst, x1, y1, x2, y2,
+                          (static_cast<Uint32>(r) << 24) | (static_cast<Uint32>(g) << 16) |
+                          (static_cast<Uint32>(b) << 8) | static_cast<Uint32>(a), 1);
+}
+
+}  // namespace
 
 namespace ecl {
 /* -------------------- Graphics primitives -------------------- */

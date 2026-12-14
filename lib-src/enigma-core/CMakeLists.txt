@@ -26,9 +26,6 @@ add_library(enigma-core
     ecl_util.hh
     ecl_video.cc
     ecl_video.hh
-    SDL_gfxPrimitives.c
-    SDL_gfxPrimitives.h
-    SDL_gfxPrimitives_font.h
 )
 target_compile_definitions(enigma-core PRIVATE HAVE_CONFIG_H=1)
 target_include_directories(enigma-core
