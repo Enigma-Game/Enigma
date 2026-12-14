@@ -41,7 +41,7 @@ extern "C" {
 #include <lauxlib.h>
 #endif 
 
-#if defined(_WIN32) || defined(__MINGW32__)
+#ifdef _WIN32
 #       include <windows.h>
 #endif
 
@@ -209,7 +209,7 @@ System_ConfigurationFileName()
     return app.systemFS->findFile ("enigma_conf.lua");
 }
 
-#if defined(_WIN32) || defined(__MINGW32__)
+#ifdef _WIN32
 
 static std::string
 Windows_ConfigurationFileName()
@@ -254,7 +254,7 @@ bool Load ()
     fname = System_ConfigurationFileName();
     success &= load_options (fname);
 
-#if defined(_WIN32) || defined(__MINGW32__)
+#ifdef _WIN32
     fname  = Windows_ConfigurationFileName();
     success &= load_options (fname);
 #endif

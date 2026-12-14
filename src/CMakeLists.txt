@@ -329,10 +329,6 @@ add_executable(enigma WIN32
     laser.hh
     LocalToXML.cc
     LocalToXML.hh
-    lua-display.hh
-    lua-ecl.hh
-    lua-enigma.hh
-    lua-global.hh
     lua.cc
     lua.hh
     main.cc
@@ -343,7 +339,6 @@ add_executable(enigma WIN32
     MouseCursor.hh
     MusicManager.cc
     MusicManager.hh
-    net_enet.cc
     netgame.cc
     netgame.hh
     network.cc

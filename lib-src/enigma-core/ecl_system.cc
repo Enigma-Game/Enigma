@@ -32,7 +32,7 @@
 #include <unistd.h>
 #endif
 
-#if defined(_WIN32) || defined(__MINGW32__)
+#ifdef _WIN32
 #include <windows.h>
 #include <shellapi.h>
 #include <direct.h>
@@ -52,7 +52,7 @@
 
 namespace ecl {
 
-#if defined(_WIN32) || defined(__MINGW32__)
+#ifdef _WIN32
 const char *PathSeparator = "\\";  // for path assembly
 const char *PathsSeparator = ";";  // for listing paths in a string
 #else
@@ -117,7 +117,7 @@ bool FolderCreate(const std::string &fname) {
     }
 
     if (ok) {
-        #if defined(_WIN32) || defined(__MINGW32__)
+        #ifdef _WIN32
         ok = _mkdir(fname.c_str()) == 0;
         #else
         ok = mkdir(fname.c_str(), 0777) == 0;
@@ -128,7 +128,7 @@ bool FolderCreate(const std::string &fname) {
 
 bool BrowseUrl(const std::string& url) {
     bool result = true;
-    #if defined(_WIN32) || defined(__MINGW32__)
+    #ifdef _WIN32
     result = ((INT_PTR)ShellExecute(NULL, "open", url.c_str(), NULL, NULL, SW_SHOWNORMAL) >= 32);
     #elif MACOSX
     CFStringRef cfurlStr = CFStringCreateWithCString(NULL, url.c_str(), kCFStringEncodingASCII);
@@ -150,7 +150,7 @@ bool BrowseUrl(const std::string& url) {
 
 bool ExploreFolder(const std::string& path) {
     bool result = true;
-    #if defined(_WIN32) || defined(__MINGW32__)
+    #ifdef _WIN32
     result = ((INT_PTR)ShellExecute(NULL, "explore", path.c_str(), NULL, NULL, SW_SHOWNORMAL) >= 32);
     #elif MACOSX
     CFStringRef cfurlStr = CFStringCreateWithCString(kCFAllocatorDefault, path.c_str(), kCFStringEncodingUTF8);
@@ -170,7 +170,7 @@ bool ExploreFolder(const std::string& path) {
     return result;
 }
 
-#if defined(_WIN32) || defined(__MINGW32__)
+#ifdef _WIN32
 // should be ecl_system_windows.cc ?
 std::string ApplicationDataPath() {
     typedef HRESULT(WINAPI * SHGETFOLDERPATH)(HWND, int, HANDLE, DWORD, LPTSTR);

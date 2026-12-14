@@ -381,9 +381,6 @@ void Application::init(int argc, char **argv)
     }
 
     // ----- Initialize SDL library
-#ifdef WIN32
-//    SDL_putenv("SDL_VIDEODRIVER=directx");  //needed for SDL 1.2.12 that crashes on SetGamma on default GDI driver
-#endif
     int sdl_flags = SDL_INIT_VIDEO;
     if (!SDL_Init(sdl_flags)) {
         fprintf(stderr, "Couldn't initialize SDL: %s\n", SDL_GetError());
@@ -507,12 +504,12 @@ void Application::initSysDatapaths(const std::string &prefFilename)
     bool haveHome = (getenv("HOME") != nullptr);
 
 
-#if defined(_WIN32) || defined(__MINGW32__)
+#ifdef _WIN32
     // Locate standard user-specific application data directory
     std::string winAppDataPath = ecl::ApplicationDataPath() + "/Enigma";
 #endif
 
-#if defined(_WIN32) || defined(__MINGW32__)
+#ifdef _WIN32
     bool progDirExists = ecl::split_path(progCallPath, &progDir, &progName);
     if (!progDirExists) {
         // filename only -- working dir should be on enigma as enigma
@@ -560,7 +557,7 @@ void Application::initSysDatapaths(const std::string &prefFilename)
 
     // docPath
     docPath = DOCDIR;    // defined in src/Makefile.am
-#if defined(_WIN32) || defined(__MINGW32__)
+#ifdef _WIN32
     if (progDirExists) {
         docPath = progDir;
     }
@@ -595,7 +592,7 @@ void Application::initSysDatapaths(const std::string &prefFilename)
         userStdPath = prefPath + "/.enigma";
 #endif
         prefPath = prefPath + ecl::PathSeparator + "." + prefFilename;
-#if defined(_WIN32) || defined(__MINGW32__)
+#ifdef _WIN32
     } else if (!winAppDataPath.empty()) {
         if (!ecl::FolderExists(winAppDataPath))
             // may happen on Windows
@@ -827,7 +824,7 @@ void Application::init_i18n()
         app.prefs->getProperty("LocalizationPath", l10nPath);
         if (l10nPath.empty()) {
             l10nPath = systemAppDataPath + ecl::PathSeparator + "locale";
-#if defined(_WIN32) || defined(__MINGW32__)
+#ifdef _WIN32
             std::string progDir;          // directory path part of args[0]
             std::string progName;         // filename part of args[0]
             bool progDirExists = ecl::split_path(progCallPath, &progDir, &progName);
